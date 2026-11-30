@@ -3,6 +3,7 @@ import { ThemeToggle } from "./ThemeToggle";
 import { ClinicExperience } from "./ClinicExperience";
 import { AuthScreen } from "./AuthScreen";
 import { PilotNotice } from "./PilotNotice";
+import { BillingPage } from "./BillingPage";
 import {
   DoctorPortal,
   PatientPortal,
@@ -101,6 +102,13 @@ export function PilotApp() {
         </main>
       </>
     );
+  if (route.startsWith("#/billing"))
+    return (
+      <div className="pilot-app">
+        {chrome}
+        <BillingPage onBack={() => go("#/portals")} />
+      </div>
+    );
   if (route.startsWith("#/clinic/"))
     return (
       <>
@@ -151,7 +159,12 @@ export function PilotApp() {
             />
           </>
         ) : (
-          <PortalGateway onChoose={choose} />
+          <>
+            <PortalGateway onChoose={choose} />
+            <p className="billing-gateway-link" dir="rtl">
+              <a href="#/billing">محاسبة الدكاترة بالحجز — صفحة الفواتير</a>
+            </p>
+          </>
         )}
         {firebaseUser && (
           <div dir="rtl" className="portal-session-status">
