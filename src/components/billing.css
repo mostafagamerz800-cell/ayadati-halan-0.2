@@ -1,0 +1,314 @@
+/* صفحة محاسبة الدكاترة — نفس هوية الموقع (كريمي/أخضر/ذهبي) وبتشتغل مع الوضع الداكن */
+.bill-page {
+  background: var(--polish-bg, #f8f6f0);
+  color: var(--polish-ink, #173b36);
+  font-family: "IBM Plex Sans Arabic", Tahoma, Arial, sans-serif;
+  min-height: 100svh;
+}
+.bill-topbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 24px;
+  border-bottom: 1px solid var(--polish-line, #dce3d7);
+}
+.bill-topbar-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.bill-main {
+  width: min(100%, 720px);
+  margin: 0 auto;
+  padding: 24px 16px 64px;
+  display: grid;
+  gap: 20px;
+}
+.bill-intro h1 {
+  margin: 4px 0 8px;
+  font-size: 26px;
+}
+.bill-intro p {
+  color: var(--polish-muted, #536b60);
+  margin: 0;
+  line-height: 1.9;
+}
+.bill-month {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+}
+.bill-month-label {
+  font-weight: 700;
+  font-size: 17px;
+  min-width: 130px;
+  text-align: center;
+}
+.bill-facts {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 10px;
+}
+.bill-facts.small {
+  margin: 12px 0;
+}
+.bill-fact {
+  background: var(--polish-surface, #fffefa);
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 14px;
+  padding: 12px 14px;
+  display: grid;
+  gap: 4px;
+}
+.bill-fact span {
+  color: var(--polish-muted, #536b60);
+  font-size: 12px;
+}
+.bill-fact strong {
+  font-size: 18px;
+}
+.bill-card {
+  background: var(--polish-surface, #fffefa);
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 18px;
+  padding: 20px;
+  display: grid;
+  gap: 12px;
+}
+.bill-card h2 {
+  margin: 0;
+  font-size: 19px;
+}
+.bill-card p {
+  margin: 0;
+  color: var(--polish-muted, #536b60);
+  line-height: 1.9;
+  font-size: 14px;
+}
+.bill-card-label,
+.portal-eyebrow {
+  color: #ae8735;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+}
+.bill-prices,
+.bill-add,
+.bill-entry {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(160px, 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.bill-field {
+  display: grid;
+  gap: 6px;
+}
+.bill-field span {
+  font-size: 13px;
+  color: var(--polish-muted, #536b60);
+}
+.bill-field input,
+.bill-field select {
+  font: inherit;
+  color: inherit;
+  background: var(--polish-bg, #f8f6f0);
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 10px;
+  min-height: 44px;
+  padding: 8px 12px;
+}
+.bill-field input:focus-visible,
+.bill-field select:focus-visible,
+.bill-button:focus-visible,
+.bill-doctor:focus-visible,
+.bill-icon-button:focus-visible {
+  outline: 3px solid #ae8735;
+  outline-offset: 2px;
+}
+.bill-button {
+  font: inherit;
+  font-weight: 600;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 8px 20px;
+  border-radius: 12px;
+  border: 1px solid transparent;
+  cursor: pointer;
+  transition: background-color 0.2s, transform 0.2s;
+}
+.bill-button:active {
+  transform: translateY(1px);
+}
+.bill-button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.bill-button.primary {
+  background: #214f45;
+  color: #fffefa;
+}
+.bill-button.primary:hover {
+  background: #1d453c;
+}
+.bill-button.secondary {
+  background: transparent;
+  color: inherit;
+  border-color: var(--polish-line, #dce3d7);
+}
+.bill-button.secondary:hover {
+  background: var(--polish-tonal, #eef2ea);
+}
+.bill-button.ghost {
+  background: transparent;
+  color: var(--polish-muted, #536b60);
+}
+.bill-button.ghost:hover {
+  color: #a13838;
+}
+.bill-note {
+  background: var(--polish-tonal, #eef2ea);
+  border-radius: 12px;
+  padding: 12px 14px;
+  font-size: 13px;
+  line-height: 1.9;
+  color: var(--polish-muted, #536b60);
+}
+.bill-note strong {
+  color: inherit;
+}
+.bill-doctors {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 8px;
+}
+.bill-doctors li {
+  display: flex;
+  gap: 8px;
+  align-items: stretch;
+}
+.bill-doctor {
+  flex: 1;
+  font: inherit;
+  color: inherit;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  text-align: start;
+  background: var(--polish-bg, #f8f6f0);
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 12px;
+  padding: 10px 14px;
+  cursor: pointer;
+}
+.bill-doctor.active {
+  border-color: #ae8735;
+  box-shadow: 0 0 0 1px #ae8735;
+}
+.bill-doctor-name {
+  display: grid;
+  gap: 2px;
+}
+.bill-doctor-name small {
+  color: var(--polish-muted, #536b60);
+  font-size: 12px;
+  line-height: 1.7;
+}
+.bill-doctor-amount {
+  font-weight: 700;
+  white-space: nowrap;
+}
+.bill-icon-button {
+  font: inherit;
+  color: var(--polish-muted, #536b60);
+  background: transparent;
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 10px;
+  padding: 0 10px;
+  cursor: pointer;
+}
+.bill-icon-button:hover {
+  color: #a13838;
+  border-color: #a13838;
+}
+.bill-statement {
+  font: inherit;
+  white-space: pre-wrap;
+  background: var(--polish-bg, #f8f6f0);
+  border: 1px solid var(--polish-line, #dce3d7);
+  border-radius: 12px;
+  padding: 14px;
+  margin: 0;
+  line-height: 2;
+  font-size: 14px;
+}
+.bill-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.bill-empty {
+  text-align: center;
+  padding: 12px 0;
+}
+.bill-datanotes {
+  margin: 0;
+  padding-inline-start: 20px;
+  display: grid;
+  gap: 8px;
+  color: var(--polish-muted, #536b60);
+  font-size: 14px;
+  line-height: 1.9;
+}
+.bill-closing {
+  color: var(--polish-muted, #536b60);
+  font-size: 13px;
+  line-height: 2;
+  text-align: center;
+  margin: 8px 0 0;
+}
+.billing-gateway-link {
+  text-align: center;
+  margin: 0;
+  padding: 4px 16px 40px;
+}
+.billing-gateway-link a {
+  color: #ae8735;
+  font-weight: 700;
+  text-decoration: none;
+  border-bottom: 1px dashed #ae8735;
+  padding-bottom: 2px;
+}
+html[data-theme="dark"] .bill-page {
+  background: #10221f;
+  color: #f8f6f0;
+}
+html[data-theme="dark"] .bill-page .bill-button.primary {
+  background: #e5bc62;
+  color: #10221f;
+}
+html[data-theme="dark"] .bill-page .bill-button.primary:hover {
+  background: #d9ae4f;
+}
+@media (max-width: 640px) {
+  .bill-facts {
+    grid-template-columns: repeat(2, 1fr);
+  }
+  .bill-topbar {
+    flex-wrap: wrap;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .bill-page * {
+    animation: none !important;
+    transition: none !important;
+  }
+}
