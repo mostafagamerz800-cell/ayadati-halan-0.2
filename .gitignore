@@ -6,3 +6,8 @@ coverage/
 *.log
 .env*
 !.env.example
+
+# bridge / installer artifacts
+bridge/models/
+bridge/bin/
+installer/dist/

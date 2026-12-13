@@ -60,6 +60,7 @@ import {
   Mic
 } from 'lucide-react';
 import { AmbientDemoTab } from './components/AmbientDemoTab';
+import { DoctorAssistant } from './components/DoctorAssistant';
 import { useAuth } from './context/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
 import { DynamicCursor } from './components/DynamicCursor';
@@ -1874,7 +1875,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
   const [isAuthenticated, setIsAuthenticated] = useState(demoBypassAuth);
   const [pin, setPin] = useState('DR-2026');
   const [notification, setNotification] = useState<string | null>(null);
-  const [activeDoctorTab, setActiveDoctorTab] = useState<'whatsapp' | 'ambient' | 'consultation' | 'records' | 'settings'>('whatsapp');
+  const [activeDoctorTab, setActiveDoctorTab] = useState<'whatsapp' | 'ambient' | 'assistant' | 'consultation' | 'records' | 'settings'>('whatsapp');
 
   useEffect(() => {
     if (demoBypassAuth) {
@@ -2204,6 +2205,17 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
             <span>تجربة التسجيل الذكي</span>
           </button>
           <button
+            onClick={() => setActiveDoctorTab('assistant')}
+            className={`px-4 py-2 rounded-xl transition-all flex items-center gap-1.5 cursor-pointer ${
+              activeDoctorTab === 'assistant'
+                ? 'bg-[#214f45] text-white shadow-sm'
+                : 'text-[#214f45] hover:bg-[#f8f6f0] bg-white border border-[#dce3d7]'
+            }`}
+          >
+            <Sparkles size={15} className="text-[#dce3d7]" />
+            <span>مساعد العيادة (موديل محلي)</span>
+          </button>
+          <button
             onClick={() => setActiveDoctorTab('consultation')}
             className={`px-4 py-2 rounded-xl transition-all cursor-pointer ${
               activeDoctorTab === 'consultation' 
@@ -2243,6 +2255,11 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
         {/* TAB 2: AMBIENT RECORDING DEMO (LOCAL ONLY) */}
         {activeDoctorTab === 'ambient' && (
           <AmbientDemoTab />
+        )}
+
+        {/* TAB 2B: LOCAL MODEL ASSISTANT (reply + transcription, doctor side only) */}
+        {activeDoctorTab === 'assistant' && (
+          <DoctorAssistant tenantId={tenant.id} tenantName={tenant.clinicName} />
         )}
 
         {/* TAB 3: CONSULTATION & RX WRITER (WITH VITAL CHIPS & S/O/A/P CARDS) */}
