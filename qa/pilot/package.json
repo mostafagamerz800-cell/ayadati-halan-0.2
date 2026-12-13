@@ -6,7 +6,8 @@
     "test:rules": "node run.mjs rules",
     "test:app": "node run.mjs app",
     "test:access": "node --import tsx test-portal-access.ts",
-    "test:built": "node test-built-portals.mjs"
+    "test:built": "node test-built-portals.mjs",
+    "test:rules3": "node run.mjs rules3"
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "5.0.2",

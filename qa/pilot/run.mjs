@@ -8,5 +8,6 @@ const local=join(here,'node_modules/firebase-tools/lib/bin/firebase.js');
 const fallback=join(root,'node_modules/firebase-tools/lib/bin/firebase.js');
 const cli=existsSync(local)?local:fallback;
 const app=process.argv[2]==='app';
-const child=spawn(process.execPath,[cli,'emulators:exec','--project','demo-ayadati-secure','--only',app?'firestore,auth':'firestore',app?'node qa/pilot/run-pilot-app-test.mjs':'node qa/pilot/test-pilot-rules.mjs'],{stdio:'inherit',env:process.env});
+const rules3=process.argv[2]==='rules3';
+const child=spawn(process.execPath,[cli,'emulators:exec','--project','demo-ayadati-secure','--only',app?'firestore,auth':'firestore',rules3?'node qa/pilot/test-rules-v3.mjs':app?'node qa/pilot/run-pilot-app-test.mjs':'node qa/pilot/test-pilot-rules.mjs'],{stdio:'inherit',env:process.env});
 child.on('exit',code=>{process.exitCode=code||0;});
