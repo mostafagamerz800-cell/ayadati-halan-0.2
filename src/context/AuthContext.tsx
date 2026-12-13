@@ -9,6 +9,8 @@ import {
   updateProfile,
   GoogleAuthProvider,
   signInWithPopup,
+  sendEmailVerification,
+  sendPasswordResetEmail,
 } from 'firebase/auth';
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, isPlaceholderConfig } from '../lib/firebase';
@@ -42,6 +44,10 @@ export interface AuthContextType {
   logout: () => Promise<void>;
   clearError: () => void;
   demoLogin: (role?: 'doctor' | 'receptionist' | 'patient', name?: string, department?: string) => void;
+  /** Send a password reset link. Free, and the only way back into a lost account. */
+  resetPassword: (email: string) => Promise<void>;
+  /** Resend the email-verification link to the signed-in account. */
+  resendVerification: () => Promise<void>;
   isPlaceholderAuth: boolean;
 }
 
@@ -275,6 +281,11 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       // 1. Create Firebase Auth user
       const userCredential = await createUserWithEmailAndPassword(auth, email, password);
       const user = userCredential.user;
+      // A new account gets a verification mail. It costs nothing and it is the only proof
+      // the address is real; nothing in the app is gated on it yet.
+      await sendEmailVerification(user).catch((verifyErr) => {
+        console.warn('Could not send the verification email:', verifyErr);
+      });
       if(PILOT) {const name=(options?.name||email.split('@')[0]).slice(0,100);await updateProfile(user,{displayName:name});if(auth.currentUser?.uid===user.uid)setCurrentUser(previous=>previous?.uid===user.uid?{...previous,name}:previous);return;}
 
       // 2. Prepare user profile fields (default role: "doctor", name: email prefix)
@@ -307,10 +318,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         updatedAt: new Date().toISOString(),
       };
 
-      try {
-        await setDoc(userDocRef, userDocData);
-      } catch (firestoreErr) {
-        console.warn('Firestore user doc write warning (rules or offline):', firestoreErr);
+      // Under the pilot rules a users/{uid} pointer is written by an admin when a clinic
+      // is approved, so a self-signup does not attempt it.
+      if (!PILOT) {
+        try {
+          await setDoc(userDocRef, userDocData);
+        } catch (firestoreErr) {
+          console.warn('Firestore user doc write warning (rules or offline):', firestoreErr);
+        }
       }
 
       setFirebaseUser(user);
@@ -409,6 +424,23 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setError(null);
   };
 
+  const resetPassword = async (email: string): Promise<void> => {
+    setError(null);
+    try {
+      await sendPasswordResetEmail(auth, email.trim());
+    } catch (err) {
+      const formatted = formatAuthError(err);
+      setError(formatted);
+      throw new Error(formatted);
+    }
+  };
+
+  const resendVerification = async (): Promise<void> => {
+    const user = auth.currentUser;
+    if (!user) throw new Error('Sign in first');
+    await sendEmailVerification(user);
+  };
+
   const clearError = () => setError(null);
 
   const value: AuthContextType = {
@@ -422,6 +454,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     logout,
     clearError,
     demoLogin,
+    resetPassword,
+    resendVerification,
     isPlaceholderAuth: isPlaceholder,
   };
 

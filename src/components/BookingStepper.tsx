@@ -15,6 +15,15 @@ import {
   type ClinicConfig,
 } from "../lib/clinic.config";
 import { addBooking } from "../lib/devSync";
+import {
+  availableSlots,
+  normalizePilotPhone,
+  readBookingDraft,
+  saveBookingDraft,
+  clearBookingDraft,
+  slotLabel,
+  type Slot,
+} from "../lib/pilotBackend";
 
 export const normalizeEgyptianMobile = (value: string) => {
   const western = value
@@ -42,18 +51,39 @@ export function BookingStepper({
   const [saving,setSaving] = useState(false);
   const writeLock=useRef(false);
   const [error, setError] = useState("");
-  const [form, setForm] = useState({
-    branch: "",
-    type: "new",
-    name: "",
-    phone: "",
-    date: "",
-    note: "",
+  const [form, setForm] = useState(() => {
+    // A visitor who typed their details before signing up gets them back after the
+    // round trip through the auth screen, on this device.
+    const draft = PILOT ? readBookingDraft() : null;
+    return {
+      branch: "",
+      type: draft?.type || "new",
+      name: draft?.name || "",
+      phone: draft?.phone || "",
+      date: draft?.date || "",
+      note: draft?.note || "",
+      slotId: draft?.slotId || "",
+      slotAt: draft?.slotAt || 0,
+    };
   });
+  const [slots, setSlots] = useState<Slot[]>([]);
+  const [slotsLoading, setSlotsLoading] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const update = (key: keyof typeof form, value: string) => {
     setForm((previous) => ({ ...previous, [key]: value }));
     setError("");
+  };
+  const loadSlots = async (date: string) => {
+    if (!PILOT || !date) return;
+    setSlotsLoading(true);
+    setSlots([]);
+    try {
+      setSlots(await availableSlots(date));
+    } catch {
+      setSlots([]);
+    } finally {
+      setSlotsLoading(false);
+    }
   };
   const branches = config.verified ? config.branches : [];
   const today = new Date();
@@ -72,7 +102,8 @@ export function BookingStepper({
         setError(translate(lang, "text_9317614313"));
         return;
       }
-      if(PILOT&&!/^010000000[0-9]{2}$/.test(normalizeEgyptianMobile(form.phone))){setError('استخدم رقم اختبار من 01000000000 لحد 01000000099، مش رقم حقيقي.');return;}
+      if(PILOT&&!normalizePilotPhone(form.phone)){setError('اكتب رقم موبايل مصري صحيح، زي 01012345678.');return;}
+      if(PILOT&&(!form.date||!form.slotId)){setError('اختار اليوم والساعة اللي تناسبك.');return;}
       if (form.date && form.date < minDate) {
         setError(translate(lang, "text_f1acab8c7c"));
         return;
@@ -100,7 +131,10 @@ export function BookingStepper({
               phone: "",
               date: "",
               note: "",
+              slotId: "",
+              slotAt: 0,
             });
+            setSlots([]);
           }}
         >
           {PILOT ? "طلب تجريبي جديد" : translate(lang, "text_3470574853")}
@@ -111,7 +145,7 @@ export function BookingStepper({
     <div className="booking-stepper">
       <div className="notice">
         <Info size={18} />
-        <p>{PILOT ? "استخدم اسم وهمي ورقم اختبار من 01000000000 لحد 01000000099 فقط. مفيش حجز طبي حقيقي أو إرسال رسائل." : translate(lang, "text_7e106b8f6a")}</p>
+        <p>{PILOT ? "المواعيد هنا حقيقية على عيادة التجربة: اختار يوم وساعة، والميعاد بيتحجز باسمك ومحدش تاني يقدر ياخده. النسخة دي لسه مش بتبعت رسائل تأكيد." : translate(lang, "text_7e106b8f6a")}</p>
       </div>
       <ol
         className="booking-progress"
@@ -147,7 +181,10 @@ export function BookingStepper({
               type: form.type,
               date: form.date,
               note: PILOT ? "" : form.note,
+              slotId: form.slotId || undefined,
+              slotAt: form.slotAt || undefined,
             });
+            clearBookingDraft();
             setDone(true);
             setForm({
               branch: "",
@@ -156,8 +193,13 @@ export function BookingStepper({
               phone: "",
               date: "",
               note: "",
+              slotId: "",
+              slotAt: 0,
             });
-            } catch { setError("لم يتم حفظ الطلب. لازم تسجّل الدخول وتتأكد من الاتصال. استخدم بيانات وهمية فقط."); } finally {writeLock.current=false;setSaving(false);}
+            } catch {
+              saveBookingDraft({ name: form.name, phone: form.phone, type: form.type, date: form.date, note: form.note, slotId: form.slotId, slotAt: form.slotAt });
+              setError(PILOT ? "لم يتم حفظ الطلب. سجّل الدخول وارجع للصفحة، بياناتك محفوظة على الجهاز ده. لو الميعاد اتحجز في الوقت ده اختار ميعاد تاني." : "لم يتم حفظ الطلب. لازم تسجّل الدخول وتتأكد من الاتصال. استخدم بيانات وهمية فقط.");
+            } finally {writeLock.current=false;setSaving(false);}
           }
         }}
         noValidate
@@ -259,7 +301,7 @@ export function BookingStepper({
               inputMode="tel"
               autoComplete="off"
               dir="ltr"
-              placeholder="01000000000"
+              placeholder="01012345678"
               value={form.phone}
               onChange={(e) => update("phone", e.target.value)}
               maxLength={22}
@@ -277,9 +319,39 @@ export function BookingStepper({
               type="date"
               min={minDate}
               value={form.date}
-              onChange={(e) => update("date", e.target.value)}
+              onChange={(e) => {
+                update("date", e.target.value);
+                update("slotId", "");
+                update("slotAt", "");
+                void loadSlots(e.target.value);
+              }}
             />
             <p className="field-hint">{translate(lang, "text_5583ec9342")}</p>
+            {PILOT && form.date && (
+              <fieldset className="slot-picker">
+                <legend>المواعيد المتاحة يوم {form.date}</legend>
+                {slotsLoading && <p role="status">بنجيب المواعيد المتاحة...</p>}
+                {!slotsLoading && slots.length === 0 && (
+                  <p role="status">مفيش مواعيد فاضية في اليوم ده. جرّب يوم تاني.</p>
+                )}
+                <div className="slot-grid">
+                  {slots.map((slot) => (
+                    <button
+                      key={slot.id}
+                      type="button"
+                      className={`slot-chip ${form.slotId === slot.id ? "selected" : ""}`}
+                      aria-pressed={form.slotId === slot.id}
+                      onClick={() => {
+                        setForm((previous) => ({ ...previous, slotId: slot.id, slotAt: slot.at }));
+                        setError("");
+                      }}
+                    >
+                      <bdi>{slotLabel(slot.id)}</bdi>
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            )}
           </div>
         )}
         {step === 2 && (
@@ -312,7 +384,10 @@ export function BookingStepper({
               {form.date && (
                 <div>
                   <dt>{translate(lang, "text_a1a71adb4d")}</dt>
-                  <dd dir="ltr">{form.date}</dd>
+                  <dd dir="ltr">
+                    {form.date}
+                    {form.slotId ? ` · ${slotLabel(form.slotId)}` : ""}
+                  </dd>
                 </div>
               )}
             </dl>

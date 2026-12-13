@@ -5,6 +5,7 @@ import { AuthScreen } from "./AuthScreen";
 import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
+import { AdminPortal } from "./AdminPortal";
 import {
   DoctorPortal,
   PatientPortal,
@@ -29,6 +30,8 @@ import {
   callPilot,
   finishPilot,
   updatePilotBooking,
+  cancelPilotBooking,
+  loadIsAdmin,
 } from "../lib/pilotBackend";
 import "./clinic-polish.css";
 import "./pilot.css";
@@ -40,6 +43,20 @@ export function PilotApp() {
   const [route, setRoute] = useState(() => window.location.hash);
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const operation = useRef({ epoch: 0, busy: false });
+  const [isAdmin, setIsAdmin] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    if (!firebaseUser) {
+      setIsAdmin(false);
+      return;
+    }
+    void loadIsAdmin(firebaseUser.uid).then((value) => {
+      if (alive) setIsAdmin(value);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [firebaseUser?.uid]);
   useEffect(() => pilotSubscribe(() => refresh((n) => n + 1)), []);
   useEffect(() => {
     const changed = () => {
@@ -110,6 +127,24 @@ export function PilotApp() {
         <BillingPage onBack={() => go("#/portals")} />
       </div>
     );
+  if (route.startsWith("#/admin")) {
+    if (!isAdmin)
+      return (
+        <>
+          {chrome}
+          <main className="portal-session-status" dir="rtl">
+            <p role="alert">الصفحة دي لحساب الإدارة فقط.</p>
+            <button className="portal-button" onClick={() => go("#/portals")}>رجوع</button>
+          </main>
+        </>
+      );
+    return (
+      <>
+        {chrome}
+        <AdminPortal onBack={() => go("#/portals")} onLogout={leave} />
+      </>
+    );
+  }
   if (route.startsWith("#/join"))
     return (
       <>
@@ -180,6 +215,11 @@ export function PilotApp() {
             <p className="billing-gateway-link" dir="rtl">
               <a href="#/join">عندك عيادة؟ ابعت طلب تسجيل للأدمن</a>
             </p>
+            {isAdmin && (
+              <p className="billing-gateway-link" dir="rtl">
+                <a href="#/admin">طلبات العيادات — لوحة الإدارة</a>
+              </p>
+            )}
           </>
         )}
         {firebaseUser && (
@@ -238,7 +278,11 @@ export function PilotApp() {
         </div>
       )}
       {role === "patient" ? (
-        <PatientPortal key={currentUser.uid} {...common} />
+        <PatientPortal
+          key={currentUser.uid}
+          {...common}
+          onCancel={(id) => void run(() => cancelPilotBooking(id))}
+        />
       ) : role === "receptionist" ? (
         <ReceptionPortal
           key={currentUser.uid}

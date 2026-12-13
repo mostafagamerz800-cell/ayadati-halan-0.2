@@ -172,9 +172,13 @@ service cloud.firestore {
     match /clinicDirectory/{c} {
       allow get, list: if true;
       allow create, update: if isAdmin()
-        && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt'])
+        && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt',
+                                                 'slotMinutes', 'openFrom', 'openTo'])
         && request.resource.data.id == c
-        && request.resource.data.name is string && request.resource.data.name.size() <= 100;
+        && request.resource.data.name is string && request.resource.data.name.size() <= 100
+        && (!('slotMinutes' in request.resource.data) || (request.resource.data.slotMinutes is int && request.resource.data.slotMinutes >= 5 && request.resource.data.slotMinutes <= 120))
+        && (!('openFrom' in request.resource.data) || (request.resource.data.openFrom is string && request.resource.data.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
+        && (!('openTo' in request.resource.data) || (request.resource.data.openTo is string && request.resource.data.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
       allow delete: if isAdmin();
     }
 

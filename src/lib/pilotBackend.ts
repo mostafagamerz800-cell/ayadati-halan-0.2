@@ -1,10 +1,11 @@
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,updateDoc,runTransaction} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
 export const DEFAULT_CLINIC = 'pilot-clinic-1';
 const REQUEST_KEY = 'ayadati.clinicRequest';
+const DRAFT_KEY = 'ayadati.bookingDraft';
 const validId = (v: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(v);
 // The clinic this session works on. Resolved per signed-in user: the clinic the admin
 // assigned in users/{uid}, else the clinic in a ?clinic= link, else the pending clinic
@@ -44,6 +45,10 @@ export async function loadPilotRole(uid:string){
  const value=snap.exists()?snap.data().role:'patient';
  return ['doctor','receptionist'].includes(value)?value:'patient';
 }
+// Admin is a document, never a hardcoded uid. A signed-in account may read its own.
+export async function loadIsAdmin(uid:string):Promise<boolean>{
+ try{return (await getDoc(doc(db,`admins/${uid}`))).exists();}catch{return false;}
+}
 export async function pilotAction<T>(fn:()=>Promise<T>):Promise<T>{
  const current=generation;error='';emit();try{return await fn();}catch(e){if(current===generation){error='التغيير ما اتحفظش. حدّث الصفحة وراجع الحالة، وبعدين حاول تاني لو لسه محتاج. مفيش تأكيد نجاح قبل الحفظ.';emit();}throw e;}
 }
@@ -59,25 +64,114 @@ if(PILOT) onAuthStateChanged(auth,async user=>{
   emit();
  } catch {if(current!==generation)return;error='تعذر التحقق من صلاحية الحساب. مش هنعرض بيانات عيادة.';emit();}
 });
-export async function addPilotBooking(data:{name:string;phone:string;type:string;date:string;note:string}):Promise<MvpBooking>{
+
+// ---- phone + slot helpers ----
+export const normalizePilotPhone=(value:string)=>{
+ const western=value.replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[\s()\-]/g,'');
+ const digits=western.replace(/^(?:\+20|0020|0)/,'');
+ return /^1[0125][0-9]{8}$/.test(digits)?`+20${digits}`:'';
+};
+const pad=(n:number)=>String(n).padStart(2,'0');
+export const slotIdFor=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+export const slotLabel=(id:string)=>id.slice(11);
+export type Slot={id:string;at:number};
+export async function clinicHours():Promise<{slotMinutes:number;openFrom:string;openTo:string}>{
+ try{
+  const snap=await getDoc(doc(db,`clinicDirectory/${clinicId}`));
+  if(snap.exists()){const d=snap.data();return{slotMinutes:Number(d.slotMinutes)||20,openFrom:String(d.openFrom||'09:00'),openTo:String(d.openTo||'17:00')};}
+ }catch{/* public directory may not exist yet: fall back to defaults */}
+ return {slotMinutes:20,openFrom:'09:00',openTo:'17:00'};
+}
+// Times the patient can pick: the clinic's open hours minus the slots already taken.
+// Slot documents hold no patient data, so listing them is safe for a signed-in visitor.
+export async function availableSlots(date:string):Promise<Slot[]>{
+ if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return [];
+ const {slotMinutes,openFrom,openTo}=await clinicHours();
+ const [fh,fm]=openFrom.split(':').map(Number);
+ const [th,tm]=openTo.split(':').map(Number);
+ const [y,m,d]=date.split('-').map(Number);
+ const start=new Date(y,m-1,d,fh,fm,0,0).getTime();
+ const end=new Date(y,m-1,d,th,tm,0,0).getTime();
+ const taken=new Set<string>();
+ try{
+  const snap=await getDocs(query(collection(db,`${base()}/slots`),where('slotAt','>=',start),where('slotAt','<',end)));
+  snap.forEach(x=>taken.add(x.id));
+ }catch{/* if the list is refused the picker still offers times; the batch write is what enforces uniqueness */}
+ const out:Slot[]=[];
+ for(let t=start;t<end;t+=slotMinutes*60000){
+  if(t<=Date.now())continue;
+  const id=slotIdFor(new Date(t));
+  if(taken.has(id))continue;
+  out.push({id,at:t});
+ }
+ return out;
+}
+
+// ---- booking ----
+export type BookingDraft={name:string;phone:string;type:string;date:string;note:string;slotId?:string;slotAt?:number};
+// What a visitor typed before signing up survives the sign-in round trip on this device.
+export function saveBookingDraft(draft:BookingDraft){try{window.localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));}catch{/* storage full or blocked */}}
+export function readBookingDraft():BookingDraft|null{
+ try{const raw=window.localStorage.getItem(DRAFT_KEY);if(!raw)return null;const d=JSON.parse(raw) as BookingDraft;return typeof d?.name==='string'?d:null;}catch{return null;}
+}
+export function clearBookingDraft(){try{window.localStorage.removeItem(DRAFT_KEY);}catch{/* nothing to clear */}}
+export async function addPilotBooking(data:BookingDraft):Promise<MvpBooking>{
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user||user.isAnonymous)throw Error('Sign in first');
-  if(data.note.trim())throw Error('No clinical notes in fake pilot');
+  if(data.note.trim())throw Error('No clinical notes in pilot');
+  const phone=normalizePilotPhone(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
+  if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
   const ref=doc(bookings()),now=Date.now();
-  const b:MvpBooking={...data,note:'',id:ref.id,status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now};
-  await setDoc(ref,b);return b;
+  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
+  // One batch: the booking, the slot lock that stops a double booking, the contact card
+  // that only reception can read, and the PII-free alert the notification worker sees.
+  const batch=writeBatch(db);
+  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
+  batch.set(doc(db,`${base()}/slots/${data.slotId}`),{bookingId:ref.id,uid:user.uid,slotAt:data.slotAt,createdAt:now});
+  batch.set(doc(db,`${base()}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
+  batch.set(doc(db,`alerts/${ref.id}`),{clinicId,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
+  await batch.commit();
+  clearBookingDraft();
+  return b;
  });
 }
-export async function updatePilotBooking(id:string,patch:Partial<Pick<MvpBooking,'status'|'turn'>>){
- return pilotAction(()=>updateDoc(doc(bookings(),id),{...patch,updatedAt:Date.now()}));
+async function writeHistory(batch:ReturnType<typeof writeBatch>,id:string,from:string,to:string,turn:number|null,at:number,actor:string,actorRole:string){
+ batch.set(doc(db,`${base()}/bookings/${id}/history/${at}`),{at,actor,actorRole,from,to,turn});
+}
+export async function updatePilotBooking(id:string,patch:{status?:string;turn?:number|null}){
+ return pilotAction(async()=>{
+  const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
+  const current=cache.find(x=>x.id===id);if(!current)throw Error('Booking not loaded');
+  const now=Date.now();
+  const batch=writeBatch(db);
+  batch.update(doc(bookings(),id),{...patch,lastActor:uid,updatedAt:now});
+  await writeHistory(batch,id,current.status,patch.status||current.status,patch.turn!==undefined?patch.turn:current.turn,now,uid,role);
+  await batch.commit();
+ });
+}
+// The patient cancels their own future appointment and the slot goes back on the market.
+export async function cancelPilotBooking(id:string){
+ return pilotAction(async()=>{
+  const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
+  const current=cache.find(x=>x.id===id);if(!current)throw Error('Booking not loaded');
+  const now=Date.now();
+  const batch=writeBatch(db);
+  batch.update(doc(bookings(),id),{status:'cancelled',lastActor:uid,updatedAt:now});
+  await writeHistory(batch,id,current.status,'cancelled',current.turn,now,uid,'patient');
+  if(current.slotId)batch.delete(doc(db,`${base()}/slots/${current.slotId}`));
+  await batch.commit();
+ });
 }
 export async function confirmPilot(id:string){return pilotAction(()=>runTransaction(db,async tx=>{
+ const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
  const b=doc(bookings(),id),c=doc(db,`${base()}/meta/turnCounter`);
  const bs=await tx.get(b),cs=await tx.get(c);if(!bs.exists()||bs.data().status!=='requested')return;
- const next=cs.exists()?cs.data().next:1;
- tx.update(b,{status:'confirmed',turn:next,updatedAt:Date.now()});tx.set(c,{next:next+1,lastBookingId:id});
+ const next=cs.exists()?cs.data().next:1,now=Date.now();
+ tx.update(b,{status:'confirmed',turn:next,lastActor:uid,updatedAt:now});tx.set(c,{next:next+1,lastBookingId:id});
+ tx.set(doc(db,`${base()}/bookings/${id}/history/${now}`),{at:now,actor:uid,actorRole:'receptionist',from:'requested',to:'confirmed',turn:next});
 }));}
 export async function callPilot(){return pilotAction(async()=>{
+ const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
  const rows=(await getDocs(bookings())).docs.map(d=>d.data() as MvpBooking).filter(x=>['confirmed','arrived'].includes(x.status)).sort((a,b)=>(a.turn||0)-(b.turn||0));
  const candidate=rows[0];if(!candidate)return;
  await runTransaction(db,async tx=>{
@@ -85,19 +179,64 @@ export async function callPilot(){return pilotAction(async()=>{
   const ss=await tx.get(s),bs=await tx.get(b);
   if(ss.exists()&&ss.data().currentInConsult)return;
   if(!bs.exists()||!['confirmed','arrived'].includes(bs.data().status))throw Error('Queue changed; retry');
-  tx.update(b,{status:'in-consult',updatedAt:Date.now()});tx.set(s,{currentInConsult:candidate.id});
+  const now=Date.now();
+  tx.update(b,{status:'in-consult',lastActor:uid,updatedAt:now});tx.set(s,{currentInConsult:candidate.id});
+  tx.set(doc(db,`${base()}/bookings/${candidate.id}/history/${now}`),{at:now,actor:uid,actorRole:'doctor',from:String(bs.data().status),to:'in-consult',turn:bs.data().turn??null});
  });
 });}
 export async function finishPilot(id:string){return pilotAction(()=>runTransaction(db,async tx=>{
+ const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
  const b=doc(bookings(),id),s=doc(db,`${base()}/meta/queueState`);
  const bs=await tx.get(b),ss=await tx.get(s);
  if(!bs.exists()||bs.data().status!=='in-consult')return;
  if(!ss.exists()||ss.data().currentInConsult!==id)throw Error('Room state mismatch');
- tx.update(b,{status:'done',updatedAt:Date.now()});tx.set(s,{currentInConsult:null});
+ const now=Date.now();
+ tx.update(b,{status:'done',lastActor:uid,updatedAt:now});tx.set(s,{currentInConsult:null});
+ tx.set(doc(db,`${base()}/bookings/${id}/history/${now}`),{at:now,actor:uid,actorRole:'doctor',from:'in-consult',to:'done',turn:bs.data().turn??null});
 }));}
 
+// ---- contact cards (reception only) ----
+export async function contactPhones(ids:string[]):Promise<Record<string,string>>{
+ const out:Record<string,string>={};
+ await Promise.all(ids.map(async id=>{
+  try{const snap=await getDoc(doc(db,`${base()}/bookings/${id}/private/contact`));if(snap.exists())out[id]=String(snap.data().phone||'');}catch{/* not a receptionist, or no card */}
+ }));
+ return out;
+}
+
+// ---- admin: approve clinics, read the directory ----
+export type PendingClinic={id:string;name:string;doctorName:string;phone:string;status:string;ownerUid:string;createdAt:number};
+export async function listClinics():Promise<PendingClinic[]>{
+ const snap=await getDocs(collection(db,'clinics'));
+ return snap.docs.map(d=>{
+  const x=d.data();
+  return {id:String(x.id||d.id),name:String(x.name||''),doctorName:String(x.doctorName||''),phone:String(x.phone||''),status:String(x.status||'pending'),ownerUid:String(x.ownerUid||''),createdAt:Number(x.createdAt||0)};
+ });
+}
+// One approval: the clinic goes active, the owner becomes its doctor, and the owner's
+// account gets the pointer the app resolves its clinic and role from. Also the public
+// directory entry a visitor searches.
+export async function approveClinic(clinic:PendingClinic,specialty=''){
+ return pilotAction(async()=>{
+  const admin=auth.currentUser;if(!admin)throw Error('Sign in first');
+  const now=Date.now();
+  const batch=writeBatch(db);
+  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone:clinic.phone,specialty,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
+  batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
+  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,specialty,address:'',phone:clinic.phone,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  await batch.commit();
+ });
+}
+export async function listDirectory():Promise<{id:string;name:string;specialty:string;address:string;phone:string}[]>{
+ try{
+  const snap=await getDocs(collection(db,'clinicDirectory'));
+  return snap.docs.map(d=>{const x=d.data();return{id:String(x.id||d.id),name:String(x.name||''),specialty:String(x.specialty||''),address:String(x.address||''),phone:String(x.phone||'')};});
+ }catch{return [];}
+}
+
 // A doctor asks for a clinic. The rules only accept a pending record owned by the caller;
-// the admin approves it from the console (membership + users pointer + status active).
+// an admin approves it from the in-app admin screen (or the console before it exists).
 export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');

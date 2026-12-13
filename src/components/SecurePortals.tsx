@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import {
   Activity,
   ArrowLeft,
@@ -19,6 +19,7 @@ import {
   UserRound,
 } from "lucide-react";
 import type { MvpBooking } from "../lib/devSync";
+import { contactPhones, slotLabel } from "../lib/pilotBackend";
 import { portalLabels, type PortalRole } from "../lib/portalAccess";
 import { ThemeToggle } from "./ThemeToggle";
 import { BookingStepper } from "./BookingStepper";
@@ -50,6 +51,8 @@ type Common = {
   busy: boolean;
   onLogout: () => void;
   onClinic: () => void;
+  /** Present in the pilot: a patient can cancel their own future appointment. */
+  onCancel?: (id: string) => void;
 };
 type ReceptionProps = Common & {
   onConfirm: (id: string) => void;
@@ -324,9 +327,9 @@ function BookingDetails({ booking: b }: { booking: MvpBooking }) {
         <dd>{b.date || "بدون يوم محدد"}</dd>
       </div>
       <div>
-        <dt>رقم الاختبار</dt>
-        <dd>
-          <bdi>{b.phone}</bdi>
+        <dt>الميعاد</dt>
+        <dd dir="ltr">
+          {b.slotId ? `${b.date} · ${slotLabel(b.slotId)}` : "بانتظار تحديد ميعاد"}
         </dd>
       </div>
     </dl>
@@ -420,8 +423,8 @@ export function PatientPortal(props: Common) {
       ) : tab === "book" ? (
         <div className="patient-booking-layout">
           <section className="portal-panel">
-            <span className="portal-eyebrow">بيانات وهمية فقط</span>
-            <h2>طلب حجز تجريبي</h2>
+            <span className="portal-eyebrow">حجز موعد</span>
+            <h2>احجز ميعادك</h2>
             <BookingStepper lang="ar" />
           </section>
           <aside className="portal-help">
@@ -462,8 +465,8 @@ export function PatientPortal(props: Common) {
               <CalendarDays size={25} />
               <h3>حجزك على راحتك.</h3>
               <p>
-                مفيش موعد طبي حقيقي أو وقت انتظار مؤكد في النسخة دي. استخدم
-                أسماء وأرقام اختبار فقط.
+                اختار الميعاد اللي يناسبك، وبعدها تابع دورك من هنا. النسخة
+                دي على عيادة تجربة واحدة.
               </p>
               <button
                 className="portal-button primary"
@@ -499,6 +502,17 @@ export function PatientPortal(props: Common) {
                       </div>
                       <Badge booking={b} />
                     </div>
+                    {props.onCancel &&
+                      ["requested", "confirmed"].includes(b.status) &&
+                      (b.slotAt || 0) > Date.now() && (
+                        <button
+                          className="portal-button"
+                          disabled={props.busy}
+                          onClick={() => props.onCancel?.(b.id)}
+                        >
+                          إلغاء الموعد
+                        </button>
+                      )}
                   </article>
                 ))}
               </div>
@@ -512,6 +526,18 @@ export function PatientPortal(props: Common) {
 export function ReceptionPortal(props: ReceptionProps) {
   const [filter, setFilter] = useState("all");
   const [search, setSearch] = useState("");
+  const [phones, setPhones] = useState<Record<string, string>>({});
+  const ids = props.rows.map((r) => r.id).join(",");
+  useEffect(() => {
+    let alive = true;
+    if (!ids) return;
+    void contactPhones(ids.split(",")).then((map) => {
+      if (alive) setPhones(map);
+    });
+    return () => {
+      alive = false;
+    };
+  }, [ids]);
   const waiting = props.rows.filter((b) =>
     ["confirmed", "arrived"].includes(b.status),
   );
@@ -524,7 +550,7 @@ export function ReceptionPortal(props: ReceptionProps) {
         (filter === "closed" &&
           ["done", "cancelled", "no-show"].includes(b.status))) &&
       (!search ||
-        `${b.name} ${b.phone} ${b.turn ?? ""}`
+        `${b.name} ${phones[b.id] ?? b.phone ?? ""} ${b.turn ?? ""}`
           .toLowerCase()
           .includes(search.toLowerCase())),
   );
@@ -583,7 +609,7 @@ export function ReceptionPortal(props: ReceptionProps) {
           <label className="portal-search">
             <Search size={17} />
             <input
-              aria-label="ابحث بالاسم أو رقم الاختبار أو الدور"
+              aria-label="ابحث بالاسم أو الموبايل أو الدور"
               placeholder="ابحث بالاسم أو الدور"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -602,7 +628,9 @@ export function ReceptionPortal(props: ReceptionProps) {
                     <div>
                       <h3>{b.name}</h3>
                       <small>
-                        <bdi>{b.phone}</bdi> · {b.date || "بدون يوم محدد"}
+                        <bdi>{phones[b.id] || b.phone || "—"}</bdi> ·{" "}
+                        {b.date || "بدون يوم محدد"}
+                        {b.slotId ? ` · ${slotLabel(b.slotId)}` : ""}
                       </small>
                     </div>
                   </div>

@@ -27,7 +27,7 @@ import './clinic-polish.css';
 
 export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: PortalRole; onChangePortal?: () => void }> = ({ onPreviewClinic, portal='patient', onChangePortal }) => {
   const signupEnabled = !PILOT || portal==='patient';
-  const { login, signup, signInWithGoogle, demoLogin, error, clearError, isPlaceholderAuth } = useAuth();
+  const { login, signup, signInWithGoogle, demoLogin, error, clearError, isPlaceholderAuth, resetPassword } = useAuth();
 
   const [isSignUp, setIsSignUp] = useState(false);
   const [email, setEmail] = useState('');
@@ -84,7 +84,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
           role,
           department: department.trim() || (role === 'receptionist' ? 'Front Desk & Billing' : 'General Medicine'),
         });
-        setSuccessNotice('تم إنشاء الحساب. جاري فتح بوابتك...');
+        setSuccessNotice('تم إنشاء الحساب. بعتنالك إيميل تأكيد على العنوان ده. جاري فتح بوابتك...');
       } else {
         await login(email.trim(), password);
       }
@@ -93,6 +93,23 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
       setLocalError(msg);
     } finally {
       setIsSubmitting(false);
+    }
+  };
+
+  // A lost password is the most common way back into a clinic account, and it costs nothing.
+  const handleReset = async () => {
+    setLocalError(null);
+    clearError();
+    setSuccessNotice(null);
+    if (!email.trim()) {
+      setLocalError('اكتب بريدك الإلكتروني الأول، وبعدين اطلب لينك تغيير كلمة المرور.');
+      return;
+    }
+    try {
+      await resetPassword(email.trim());
+      setSuccessNotice('لو البريد ده مسجل عندنا، وصلك لينك تغيير كلمة المرور. راجع صندوق الوارد والسبام.');
+    } catch {
+      /* AuthContext puts the reason in its own error. */
     }
   };
 
@@ -182,6 +199,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
             <label htmlFor="auth-password">كلمة المرور {isSignUp && <span className="auth-optional">6 أحرف على الأقل</span>}</label>
             <div className="auth-input-wrap"><Lock size={18} /><input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={isSignUp ? 'new-password' : 'current-password'} required dir="ltr" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} /><button className="auth-eye" type="button" aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
             <button className="auth-submit" type="submit" disabled={isSubmitting || isGoogleLoading}>{isSubmitting ? <><span className="auth-spinner" />{isSignUp ? 'جارٍ إنشاء الحساب...' : 'جارٍ تسجيل الدخول...'}</> : <>{isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول'}<ArrowRight size={18} /></>}</button>
+            {!isSignUp && <button type="button" className="auth-text-button auth-reset" onClick={handleReset} disabled={isSubmitting}>نسيت كلمة المرور؟</button>}
           </form>
           {!PILOT && <details className="auth-demo"><summary>جرّب الواجهة من غير حساب <span>تجريبي</span></summary>
             <p>بيانات وهمية لاختبار الواجهة فقط.</p>

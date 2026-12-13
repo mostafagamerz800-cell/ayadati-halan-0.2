@@ -9,3 +9,47 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
 .clinic-request p{margin-block:0 12px;line-height:1.8}
 .clinic-request-form{margin-block:20px}
 .clinic-request-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}
+
+/* Appointment slots: a real time the patient picks, not a free-text date. */
+.slot-picker {
+  border: 0;
+  padding: 0;
+  margin: 8px 0 0;
+  display: grid;
+  gap: 8px;
+}
+.slot-picker legend {
+  font-weight: 600;
+  padding: 0;
+  margin-bottom: 4px;
+}
+.slot-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(72px, 1fr));
+  gap: 8px;
+}
+.slot-chip {
+  padding: 10px 6px;
+  border-radius: 10px;
+  border: 1px solid rgba(20, 60, 50, 0.2);
+  background: #fff;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.slot-chip:hover {
+  border-color: rgba(20, 60, 50, 0.45);
+}
+.slot-chip.selected {
+  background: #14453a;
+  border-color: #14453a;
+  color: #fff;
+}
+.slot-chip:focus-visible {
+  outline: 3px solid #7cc4a8;
+  outline-offset: 2px;
+}
+.auth-reset {
+  margin-top: 10px;
+  justify-self: start;
+}

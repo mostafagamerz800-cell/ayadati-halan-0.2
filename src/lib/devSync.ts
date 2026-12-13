@@ -21,7 +21,9 @@ export type MvpBookingStatus =
 export interface MvpBooking {
   id: string;
   name: string;
-  phone: string;
+  /** Kept for the legacy in-browser demo. In the pilot the phone lives in the booking's
+   *  private contact card, which only reception can read. */
+  phone?: string;
   type: string;       // 'new' | 'followup'
   date: string;       // preferred date (yyyy-mm-dd) or ''
   note: string;
@@ -30,6 +32,9 @@ export interface MvpBooking {
   createdAt: number;
   updatedAt: number;
   createdBy?: string; // auth uid of the creator (Firestore mode; rules enforce it)
+  lastActor?: string; // auth uid of whoever last changed the status (rules enforce it)
+  slotId?: string;    // the appointment slot this booking holds, e.g. 2026-12-16T10:20
+  slotAt?: number;    // the same slot as epoch ms, so rules can refuse the past
 }
 
 // Single-clinic demo scope (Stage 1): one shared store for the dev copy.
@@ -355,6 +360,8 @@ export function addBooking(data: {
   type: string;
   date: string;
   note: string;
+  slotId?: string;
+  slotAt?: number;
 }): MvpBooking | Promise<MvpBooking> {
   if(PILOT) return addPilotBooking(data);
   const booking: MvpBooking = {
