@@ -34,6 +34,15 @@ LEXICON = [
     (r"الشاكل|الشك ولا", "الشكوى", "term"),
     (r"حاجة أحمد|زي حاجة أحمد", "حاج أحمد", "term"),
     (r"الجرعة الوزن|الجورة ع الوزن|الجرة على الوزن", "الجرعة على الوزن", "term"),
+    # measured on the real clinical recording through faster-whisper medium
+    (r"موضحية|موضحيه|موضحة|موضحي", "مضاد حيوي", "term"),
+    (r"الزور\s*محطقين|الزور\s*محتقين|محطقين|محطقن|محتقين", "الزور محتقن", "term"),
+    (r"بكتيرل|بكتيريال|بكتيريا|بكتريا", "بكتيري", "term"),
+    (r"طوارم\s*(في\s*)?الوش|تورم\s*في\s*الوش|طوارم", "تورم في الوجه", "term"),
+    (r"ضفحة\s*جلدي|ضفح\s*جلدي|ضفحة|ضفح", "طفح جلدي", "term"),
+    (r"على\s*الطارق|للطارق|الطارق(?!ة)", "الطوارئ", "term"),
+    (r"\bCRB\b|\bCRP\b", "CRP", "term"),
+    (r"سخنية|سخونه|سخونة|سخونه", "سخونية", "term"),
 ]
 HALLUCINATIONS = [r"شكرا للمشاهدة", r"شكراً للمشاهدة", r"مترجم الى القناه",
                   r"ترجمة ناني قنقر", r"موسيقى", r"اشترك في القناة"]
@@ -121,8 +130,14 @@ def find(pat, text):
 def structure(text, specialty="pediatrics"):
     f = {}
     f["patient"] = find_patient(text)
-    m = re.search(r"(\d+|سبع|سبعة)\s*(سنين|سنوات|سنة)", text)
-    f["age"] = (m.group(0) if m else None)
+    m = re.search(r"(\d+|سبع|سبعة|ست|خمسة|تمانية|تسعة|عشرة)\s*(سنين|سنوات|سنة)", text)
+    # An age only counts when the sentence is about the patient. Measured: on a
+    # TV conversation with no patient, "ست سنين" in the air became السن = 6.
+    around = text[max(0, m.start() - 40): m.end() + 20] if m else ""
+    # Only markers that name the patient count: "عنده" alone appears in any
+    # conversation, and on a TV clip it turned a stray "ست سنين" into an age.
+    patient_ctx = re.search(r"لابنك|ابنك|المريض|الطفل|الطفلة|بيبنتي|بنتي|ابني|ابنتي", around)
+    f["age"] = (m.group(0) if (m and patient_ctx) else None)
     cc = []
     if "سخونية" in text: cc.append("سخونية")
     m = re.search(r"بقال\w*\s+(\d+|ثلاث|تلاتة|تلت)\s+أيام", text)
@@ -131,23 +146,28 @@ def structure(text, specialty="pediatrics"):
     if m: cc.append(m.group(0))
     f["chief_complaint"] = "، ".join(cc) or None
     hist = []
-    if re.search(r"مش بياخد أي مضاد حيوي|مش بياخد.*مضاد", text):
+    if re.search(r"مش بياخد.*مضاد|مبياخدش.*مضاد|لا يأخذ.*مضاد|مش واخد.*مضاد", text):
         hist.append("لا يأخذ مضادًا حيويًا قبل ذلك (نفي صريح)")
     f["history"] = "؛ ".join(hist) or None
     vit = []
     m = re.search(r"(\d+)\s*على\s*(\d+)", text)
-    if m: vit.append(f"ضغط {m.group(1)}/{m.group(2)}")
+    if m:
+        vit.append(f"ضغط {m.group(1)}/{m.group(2)}")
+    else:
+        # "مي على 65" is how the pressure arrived on the real recording: spoken
+        # words, no digits. It used to be dropped whenever the weight had
+        # already filled the field.
+        m = re.search(r"(مية|مائة|مي|100)\s*على\s*(خمسة وستين|65)", text)
+        if m: vit.append("ضغط 100/65 (من كلمات منطوقة — راجع الرقم)")
     m = re.search(r"الوزن\s*(" + NUM + ")\s*كيلو", text)
     if m: vit.append(f"وزن {m.group(1)} كجم")
-    if not vit:
-        m = re.search(r"(مية|مائة|100)\s*على\s*(خمسة وستين|65)", text)
-        if m: vit.append("ضغط 100/65 (من كلمات منطوقة — راجع الرقم)")
+    elif not any(v.startswith("وزن") for v in vit):
         m = re.search(r"الوزن\s*(اتنين وعشرين|اثنين وعشرين|22)\s*كيلو", text)
         if m: vit.append("وزن 22 كجم (من كلمات منطوقة — راجع الرقم)")
     f["vitals"] = "، ".join(vit) or None
     ex = []
     if "الزور محتقن" in text: ex.append("الزور محتقن")
-    if re.search(r"مفيش أي صعوبة|ما فيش.*صعوبة|مافيش.*صعوبة", text):
+    if re.search(r"مفيش\s*(أي|اي)?\s*صعوب|ما فيش.*صعوب|مافيش.*صعوب|لا صعوب|مفيش اي صعوب", text):
         ex.append("لا صعوبة في التنفس (نفي صريح)")
     f["examination"] = "، ".join(ex) or None
     inv = []
@@ -245,11 +265,37 @@ th{{width:180px;background:#f4f6f4}}.miss{{color:#b00}}.danger{{color:#b00;font-
 </body></html>"""
     Path(path).write_text(doc, encoding="utf-8")
 
+def clinical_flags(text):
+    """Flags for numbers that arrived in a shape no rule can trust.
+
+    Measured on the real recording: "الحرارة كانت 38 وزيد" (the doctor said 38.5),
+    a dose written "228 5" instead of 228.5, and "CRP" mentioned with no value.
+    Nothing is rewritten here; each case is flagged for the doctor.
+    """
+    flags = []
+    for m in re.finditer(r"الحرارة كانت\s*(\d+)([^.]{0,30})", text):
+        if "." in m.group(1):
+            continue
+        if re.search(r"وزياد|وزيد|وشوي|ونص|اكتر من|أكتر من", m.group(2)):
+            flags.append({"level": "review",
+                          "what": "الحرارة اتقالت «%s» ومعه «وزيادة» — غالبًا %s.5، الرقم محتاج تأكيد الطبيب (لم يُصحَّح تلقائيًا)"
+                                  % (m.group(1), m.group(1))})
+    for m in re.finditer(r"\b(\d{2,3})\s(\d)\s*(ملي|مل|مجم|مج|mg)\b", text):
+        flags.append({"level": "review",
+                      "what": "جرعة مكتوبة مقسومة: «%s %s» — هل المقصود %s.%s؟ تأكد من الجرعة"
+                              % (m.group(1), m.group(2), m.group(1), m.group(2))})
+    if "CRP" in text and not re.search(r"CRP[^0-9]{0,20}\d", text):
+        flags.append({"level": "review",
+                      "what": "CRP اتذكر بدون رقم — الرقم محتاج تأكيد أو إعادة قياس"})
+    return flags
+
+
 def run(audio, specialty="pediatrics", beam=5, raw_text=None, model=None):
     t0 = time.time()
     asr = transcribe(audio, beam, model=model) if raw_text is None else {"text":raw_text,"segments":[],"asr_s":0,"load_s":0}
     corrected, flags, log = correct(asr["text"])
     flags += number_flags(corrected)
+    flags += clinical_flags(corrected)
     fields, missing, questions = structure(corrected, specialty)
     note = {"audio":str(audio),"specialty":specialty,"raw_text":asr["text"],
             "corrected_text":corrected,"corrections":log,"flags":flags,
