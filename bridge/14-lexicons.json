@@ -1,0 +1,41 @@
+{
+  "_comment": "Editable lexicons. names_ar are correct spellings only. aliases is where a clinic adds variants it has confirmed from its own transcripts; every alias added should be one a doctor has seen and approved. Nothing here is dosing guidance.",
+  "drugs": [
+    {"name_en": "Augmentin (amoxicillin/clavulanate)", "names_ar": ["اوجمنتين", "أوجمنتين", "اموكسيسيلين", "اموكسيكلاف"], "aliases": []},
+    {"name_en": "Paracetamol", "names_ar": ["باراسيتامول", "باراستامول", "براسيتامول", "بارسيتامول", "سيتامول"], "aliases": []},
+    {"name_en": "Penicillin", "names_ar": ["بنسلين", "بنيسيلين", "بنسلينات"], "aliases": []},
+    {"name_en": "Ibuprofen", "names_ar": ["ايبوبروفين", "بروفين", "بروفن"], "aliases": []},
+    {"name_en": "Cetirizine", "names_ar": ["سيتريزين", "زيرتك", "سيتريزين"], "aliases": []},
+    {"name_en": "Salbutamol (Ventolin)", "names_ar": ["سالبوتامول", "فنتولين", "فينتولين"], "aliases": []},
+    {"name_en": "Metronidazole (Flagyl)", "names_ar": ["ميترونيدازول", "فلاجيل"], "aliases": []},
+    {"name_en": "Azithromycin (Zithromax)", "names_ar": ["ازيثرومايسين", "زيثروماكس"], "aliases": []},
+    {"name_en": "Bisoprolol (Concor)", "names_ar": ["بيسوبرولول", "كونكور"], "aliases": []},
+    {"name_en": "Amlodipine", "names_ar": ["املوديبين", "نورفاسك"], "aliases": []},
+    {"name_en": "Omeprazole", "names_ar": ["اوميبرازول", "لوزك"], "aliases": []},
+    {"name_en": "Dexamethasone", "names_ar": ["ديكساميثازون"], "aliases": []},
+    {"name_en": "Prednisolone", "names_ar": ["بريدنيزولون", "بريدنيسولون"], "aliases": []},
+    {"name_en": "Cefixime (Suprax)", "names_ar": ["سيفيكسيم", "سوبراكس"], "aliases": []},
+    {"name_en": "Hyoscine (Buscopan)", "names_ar": ["هيوسين", "بوسكوبان"], "aliases": []},
+    {"name_en": "Domperidone (Motilium)", "names_ar": ["دومبيريدون", "موتيليوم"], "aliases": []},
+    {"name_en": "Zinc", "names_ar": ["زنك"], "aliases": []},
+    {"name_en": "ORS (oral rehydration salts)", "names_ar": ["محلول معالجة الجفاف", "اوراس"], "aliases": []}
+  ],
+  "terms": [
+    {"name_en": "throat", "names_ar": ["الزور", "زور", "الحلق", "حلق"], "aliases": []},
+    {"name_en": "swelling", "names_ar": ["تورم", "ورم", "انتفاخ"], "aliases": []},
+    {"name_en": "allergy", "names_ar": ["حساسية", "تحسس"], "aliases": []},
+    {"name_en": "rash", "names_ar": ["طفح جلدي", "طفح"], "aliases": []},
+    {"name_en": "emergency", "names_ar": ["الطوارئ", "طوارئ"], "aliases": []},
+    {"name_en": "ultrasound", "names_ar": ["التراساوند", "السونار", "سونار", "الاشعة التلفزيونية"], "aliases": []},
+    {"name_en": "bacterial infection", "names_ar": ["التهاب بكتيري", "بكتيري", "انفكشن"], "aliases": []},
+    {"name_en": "breathing difficulty", "names_ar": ["صعوبة التنفس", "صعوبة في التنفس"], "aliases": []},
+    {"name_en": "blood pressure", "names_ar": ["الضغط"], "aliases": []},
+    {"name_en": "temperature / fever", "names_ar": ["الحرارة", "سخونية", "سخونه"], "aliases": []},
+    {"name_en": "weight", "names_ar": ["الوزن"], "aliases": []},
+    {"name_en": "abdomen", "names_ar": ["البطن"], "aliases": []},
+    {"name_en": "face", "names_ar": ["الوش", "الوجه"], "aliases": []},
+    {"name_en": "complaint", "names_ar": ["الشكوى", "الشكوي"], "aliases": []},
+    {"name_en": "CBC", "names_ar": ["سي بي سي"], "aliases": []},
+    {"name_en": "CRP", "names_ar": ["سي ار بي"], "aliases": []}
+  ]
+}

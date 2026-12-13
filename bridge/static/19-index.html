@@ -1,0 +1,494 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+<meta name="theme-color" content="#214f45" />
+<title>عيادتي حالا — مساعد الطبيب</title>
+<style>
+  :root{
+    --forest:#214f45; --forest-2:#2c6a5c; --cream:#f8f6f0; --card:#ffffff;
+    --gold:#b8934a; --ink:#173b36; --muted:#6b7f79; --line:#e3e0d6;
+    --ok:#2f7d5d; --warn:#b3762a; --bad:#a4402f;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;padding:0}
+  body{
+    background:var(--cream); color:var(--ink); min-height:100vh;
+    font-family:"IBM Plex Sans Arabic","Segoe UI",Tahoma,system-ui,sans-serif;
+    font-size:16px; line-height:1.65;
+    -webkit-text-size-adjust:100%;
+    padding-bottom:calc(28px + env(safe-area-inset-bottom));
+  }
+  header{
+    background:var(--forest); color:#fff; padding:14px 18px calc(14px);
+    display:flex; align-items:center; justify-content:space-between; gap:12px;
+    position:sticky; top:0; z-index:20;
+  }
+  header .brand{display:flex; flex-direction:column; line-height:1.25}
+  header .brand b{font-size:16px; letter-spacing:.2px}
+  header .brand span{font-size:12px; opacity:.82}
+  .status{display:flex; align-items:center; gap:7px; font-size:12px; background:rgba(255,255,255,.13);
+    padding:6px 11px; border-radius:999px; white-space:nowrap}
+  .dot{width:8px;height:8px;border-radius:50%;background:#9fb3ad}
+  .dot.ready{background:#6fd39a}
+  .dot.loading{background:#e7c06a; animation:pulse 1.2s infinite}
+  .dot.error{background:#e2877a}
+  @keyframes pulse{50%{opacity:.35}}
+  main{max-width:720px; margin:0 auto; padding:16px 14px 0}
+  .tabs{display:flex; gap:6px; background:#eae6da; padding:5px; border-radius:14px; margin-bottom:16px}
+  .tabs button{
+    flex:1; border:0; background:transparent; color:#4c6058; font:inherit; font-size:14px;
+    padding:10px 6px; border-radius:10px; cursor:pointer; font-weight:600;
+  }
+  .tabs button.on{background:#fff; color:var(--forest); box-shadow:0 1px 3px rgba(23,59,54,.12)}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:16px; padding:16px; margin-bottom:14px}
+  .card h2{margin:0 0 4px; font-size:15px; font-weight:700}
+  .card p.hint{margin:0 0 12px; font-size:13px; color:var(--muted)}
+  label{display:block; font-size:13px; font-weight:600; margin:12px 0 6px; color:#3f554e}
+  input[type=text], textarea, select{
+    width:100%; border:1px solid var(--line); border-radius:11px; padding:11px 12px;
+    font:inherit; font-size:15px; background:#fdfcf8; color:var(--ink); resize:vertical;
+  }
+  textarea{min-height:96px}
+  input:focus, textarea:focus{outline:2px solid #cfe0d8; border-color:#9dbfb1}
+  .btn{
+    display:inline-flex; align-items:center; justify-content:center; gap:8px;
+    border:0; border-radius:12px; padding:12px 18px; font:inherit; font-weight:700;
+    cursor:pointer; background:var(--forest); color:#fff; font-size:15px;
+  }
+  .btn:active{transform:translateY(1px)}
+  .btn:disabled{opacity:.55; cursor:not-allowed}
+  .btn.ghost{background:#fff; color:var(--forest); border:1px solid #cfdcd6}
+  .btn.gold{background:var(--gold); color:#fff}
+  .btn.danger{background:#fff; color:var(--bad); border:1px solid #e6cdc7}
+  .row{display:flex; gap:8px; flex-wrap:wrap; align-items:center}
+  .row.end{justify-content:flex-end}
+  .badges{display:flex; gap:6px; flex-wrap:wrap; margin:0 0 10px}
+  .badge{font-size:12px; padding:4px 10px; border-radius:999px; background:#eef3f0; color:#35564d; font-weight:600}
+  .badge.warn{background:#fbf1de; color:var(--warn)}
+  .badge.bad{background:#fbeae6; color:var(--bad)}
+  .badge.ok{background:#e8f4ee; color:var(--ok)}
+  .meta{font-size:12px; color:var(--muted); margin-top:8px}
+  .err{background:#fbeae6; border:1px solid #eccfc8; color:#8d3323; padding:11px 13px;
+    border-radius:11px; font-size:13.5px; margin-top:10px; white-space:pre-wrap}
+  .mic{display:flex; flex-direction:column; align-items:center; gap:10px; padding:8px 0 4px}
+  .micbtn{
+    width:92px; height:92px; border-radius:50%; border:0; cursor:pointer;
+    background:var(--forest); color:#fff; display:grid; place-items:center;
+    box-shadow:0 6px 18px rgba(33,79,69,.25); font-size:30px;
+  }
+  .micbtn.rec{background:var(--bad); animation:pulse 1.1s infinite}
+  .mic small{color:var(--muted); font-size:13px}
+  .timer{font-variant-numeric:tabular-nums; font-weight:700; font-size:18px; color:var(--bad)}
+  .chips{display:flex; flex-wrap:wrap; gap:6px; margin-top:10px}
+  .chip{font-size:12.5px; padding:6px 10px; border-radius:9px; background:#f6f2e7; border:1px solid #e7dfc9; color:#6d5a26}
+  .chip.bad{background:#fbeae6; border-color:#eccfc8; color:#8d3323}
+  .chip.ok{background:#e8f4ee; border-color:#cfe6da; color:#2c6650}
+  .svc{display:grid; grid-template-columns:1fr 92px 78px 34px; gap:6px; margin-bottom:6px}
+  .svc input{padding:9px 10px; font-size:14px}
+  .svc button{background:#fff; border:1px solid var(--line); border-radius:9px; color:var(--bad); cursor:pointer; font-size:16px}
+  .foot{max-width:720px; margin:0 auto; padding:6px 18px 20px; font-size:12px; color:var(--muted); text-align:center}
+  .hidden{display:none !important}
+  .spin{width:15px;height:15px;border:2px solid rgba(255,255,255,.4); border-top-color:#fff; border-radius:50%; animation:rot .8s linear infinite}
+  @keyframes rot{to{transform:rotate(360deg)}}
+  @media (max-width:420px){ .svc{grid-template-columns:1fr 74px 64px 30px} }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <b>عيادتي حالا</b>
+    <span>مساعد الطبيب — الموديل على جهازك</span>
+  </div>
+  <div class="status" id="status"><span class="dot" id="dot"></span><span id="statusText">بيتحقق…</span></div>
+</header>
+
+<main>
+  <div class="tabs" role="tablist">
+    <button class="on" data-tab="reply" role="tab">اقتراح رد</button>
+    <button data-tab="stt" role="tab">تحويل كلام</button>
+    <button data-tab="facts" role="tab">ورقة الحقائق</button>
+  </div>
+
+  <!-- ============ اقتراح رد ============ -->
+  <section id="tab-reply">
+    <div class="card">
+      <h2>رسالة المريض</h2>
+      <p class="hint">الصق رسالة المريض زي ما وصلت. الموديل بيقترح رد، وإنت اللي بتبعت — مفيش حاجة بتتبعت لوحدها.</p>
+      <textarea id="msg" placeholder="مثال: عايزة أحجز بكرة الساعة ٧، الكشف بكام؟"></textarea>
+      <div class="row" style="margin-top:12px">
+        <button class="btn" id="go"><span id="goLabel">اقترح رد</span></button>
+        <button class="btn ghost" id="clear">مسح</button>
+      </div>
+      <div class="err hidden" id="replyErr"></div>
+    </div>
+
+    <div class="card hidden" id="replyCard">
+      <div class="badges" id="replyBadges"></div>
+      <label for="replyText">المسودة (تقدر تعدلها قبل ما تبعتها)</label>
+      <textarea id="replyText"></textarea>
+      <div class="row end" style="margin-top:10px">
+        <button class="btn ghost" id="copy">نسخ</button>
+        <button class="btn ghost" id="again">اقترح تاني</button>
+      </div>
+      <div class="meta" id="replyMeta"></div>
+    </div>
+  </section>
+
+  <!-- ============ تحويل كلام ============ -->
+  <section id="tab-stt" class="hidden">
+    <div class="card">
+      <h2>تسجيل من العيادة</h2>
+      <p class="hint">سجّل كلام الطبيب أو المريض. النص بيطلع مسودة — راجعه وعدّله قبل ما تحفظه في الملف.</p>
+      <div class="mic">
+        <button class="micbtn" id="mic" aria-label="ابدأ التسجيل">🎙️</button>
+        <div class="timer hidden" id="timer">00:00</div>
+        <small id="micHint">دوس للتسجيل</small>
+      </div>
+      <div class="row" style="justify-content:center; margin-top:6px">
+        <label class="btn ghost" for="file" style="margin:0">ارفع ملف صوت</label>
+        <input type="file" id="file" accept="audio/*" class="hidden" />
+      </div>
+      <div class="err hidden" id="sttErr"></div>
+    </div>
+
+    <div class="card hidden" id="sttCard">
+      <div class="badges" id="sttBadges"></div>
+      <label for="sttText">المسودة (عدّلها زي ما تسمعها)</label>
+      <textarea id="sttText" style="min-height:140px"></textarea>
+      <div class="row end" style="margin-top:10px">
+        <button class="btn ghost" id="recheck">افحص الأرقام تاني</button>
+        <button class="btn ghost" id="sttCopy">نسخ</button>
+      </div>
+      <div class="chips" id="guardChips"></div>
+      <div class="meta" id="sttMeta"></div>
+    </div>
+  </section>
+
+  <!-- ============ ورقة الحقائق ============ -->
+  <section id="tab-facts" class="hidden">
+    <div class="card">
+      <h2>ورقة حقائق العيادة</h2>
+      <p class="hint">دي الحقائق الوحيدة اللي الموديل مسموح يجاوب منها. اللي تسيبه فاضي، الموديل هيقول إنه مش متأكد ويحوّل للاستقبال — وده أأمن من إنه يخترع.</p>
+      <label for="fName">اسم العيادة</label>
+      <input type="text" id="fName" placeholder="عيادة …" />
+      <label for="fSpec">التخصص</label>
+      <input type="text" id="fSpec" placeholder="جلدية، أطفال، باطنة…" />
+
+      <label>الخدمات والأسعار</label>
+      <div id="svcList"></div>
+      <button class="btn ghost" id="addSvc" style="margin-top:4px; padding:8px 14px; font-size:14px">+ خدمة</button>
+
+      <label for="fHours">المواعيد</label>
+      <input type="text" id="fHours" placeholder="السبت–الخميس من ٤ لـ ٩، الجمعة مقفول" />
+      <label for="fAddress">العنوان</label>
+      <input type="text" id="fAddress" placeholder="…" />
+      <label for="fPrep">قبل الميعاد يجيب</label>
+      <input type="text" id="fPrep" placeholder="البطاقة، التحاليل القديمة، قائمة الأدوية" />
+      <label for="fPay">الدفع</label>
+      <input type="text" id="fPay" placeholder="كاش في العيادة" />
+      <label for="fChange">سياسة التغيير</label>
+      <input type="text" id="fChange" placeholder="تغيير الميعاد مجاني قبل ٢٤ ساعة" />
+      <div class="row" style="margin-top:14px">
+        <button class="btn gold" id="saveFacts">حفظ على الجهاز</button>
+        <button class="btn danger" id="resetFacts">رجّع الافتراضي</button>
+      </div>
+      <div class="meta" id="factsMeta"></div>
+    </div>
+  </section>
+</main>
+
+<div class="foot">
+  كل حاجة بتتشغل على الجهاز ده — الصوت والنص مش بيخرجوا من العيادة.
+  الرد والتحويل مسودات للطبيب، والمريض مش بيشوف حاجة منهم.
+</div>
+
+<script>
+(function(){
+  "use strict";
+  var $ = function(id){ return document.getElementById(id); };
+  var STORE = "ayadati_assistant_clinic_v1";
+  var FACTS = ["name","specialty","hours","address","prep","payment","change_policy"];
+
+  // ---------------------------------------------------------------- tabs
+  Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function(btn){
+    btn.addEventListener("click", function(){
+      Array.prototype.forEach.call(document.querySelectorAll(".tabs button"), function(b){ b.classList.remove("on"); });
+      btn.classList.add("on");
+      ["reply","stt","facts"].forEach(function(t){
+        $("tab-"+t).classList.toggle("hidden", t !== btn.dataset.tab);
+      });
+    });
+  });
+
+  // ---------------------------------------------------------------- health
+  function setStatus(kind, text){
+    $("dot").className = "dot " + kind;
+    $("statusText").textContent = text;
+  }
+  function health(){
+    fetch("health", {cache:"no-store"}).then(function(r){ return r.json(); }).then(function(h){
+      if (h.reply && h.reply.ready) setStatus("ready", "الموديل جاهز");
+      else if (h.reply && h.reply.state === "loading") setStatus("loading", "بيحمّل الموديل…");
+      else if (h.reply && h.reply.state === "error") setStatus("error", "مشكلة في الموديل");
+      else setStatus("", "الموديل مستني أول طلب");
+    }).catch(function(){ setStatus("error", "الجسر مش شغال"); });
+  }
+  health();
+  setInterval(health, 15000);
+
+  // ---------------------------------------------------------------- facts
+  function blankClinic(){
+    return {name:"", specialty:"", services:[], hours:"", address:"", prep:"", payment:"", change_policy:""};
+  }
+  function loadClinic(){
+    try{
+      var raw = localStorage.getItem(STORE);
+      if(!raw) return blankClinic();
+      var c = JSON.parse(raw);
+      if(!c.services) c.services = [];
+      return c;
+    }catch(e){ return blankClinic(); }
+  }
+  function saveClinic(c){ try{ localStorage.setItem(STORE, JSON.stringify(c)); }catch(e){} }
+
+  function renderServices(services){
+    var wrap = $("svcList");
+    wrap.innerHTML = "";
+    services.forEach(function(s, i){
+      var row = document.createElement("div");
+      row.className = "svc";
+      row.innerHTML =
+        '<input type="text" placeholder="اسم الخدمة" value="' + esc(s.name||"") + '" data-k="name" data-i="'+i+'">' +
+        '<input type="text" placeholder="السعر" value="' + esc(s.price||"") + '" data-k="price" data-i="'+i+'">' +
+        '<input type="text" placeholder="دقيقة" value="' + esc(s.minutes||"") + '" data-k="minutes" data-i="'+i+'">' +
+        '<button type="button" data-del="'+i+'" aria-label="احذف">×</button>';
+      wrap.appendChild(row);
+    });
+    Array.prototype.forEach.call(wrap.querySelectorAll("input"), function(inp){
+      inp.addEventListener("input", function(){
+        var c = loadClinic();
+        c.services = c.services || [];
+        var idx = +inp.dataset.i;
+        if(!c.services[idx]) c.services[idx] = {};
+        c.services[idx][inp.dataset.k] = inp.value;
+        saveClinic(c);
+      });
+    });
+    Array.prototype.forEach.call(wrap.querySelectorAll("button[data-del]"), function(b){
+      b.addEventListener("click", function(){
+        var c = loadClinic();
+        c.services.splice(+b.dataset.del, 1);
+        saveClinic(c);
+        fillFacts();
+      });
+    });
+  }
+  function esc(s){ return String(s||"").replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/"/g,"&quot;"); }
+
+  function fillFacts(){
+    var c = loadClinic();
+    $("fName").value = c.name || "";
+    $("fSpec").value = c.specialty || "";
+    $("fHours").value = c.hours || "";
+    $("fAddress").value = c.address || "";
+    $("fPrep").value = c.prep || "";
+    $("fPay").value = c.payment || "";
+    $("fChange").value = c.change_policy || "";
+    renderServices(c.services || []);
+  }
+  FACTS.forEach(function(k){
+    var map = {name:"fName", specialty:"fSpec", hours:"fHours", address:"fAddress", prep:"fPrep", payment:"fPay", change_policy:"fChange"};
+    $(map[k]).addEventListener("input", function(){
+      var c = loadClinic(); c[k] = $(map[k]).value; saveClinic(c);
+    });
+  });
+  $("addSvc").addEventListener("click", function(){
+    var c = loadClinic(); c.services = c.services || []; c.services.push({name:"", price:"", minutes:""});
+    saveClinic(c); fillFacts();
+  });
+  $("saveFacts").addEventListener("click", function(){
+    var c = loadClinic();
+    c.services = (c.services || []).filter(function(s){ return (s.name||"").trim(); });
+    saveClinic(c);
+    $("factsMeta").textContent = "اتحفظت على الجهاز ✓ — الموديل هيستخدمها من أول طلب.";
+  });
+  $("resetFacts").addEventListener("click", function(){
+    saveClinic(blankClinic()); fillFacts(); $("factsMeta").textContent = "رجعت فاضية.";
+  });
+  fillFacts();
+
+  // ---------------------------------------------------------------- reply
+  function busy(btn, label, on){
+    btn.disabled = on;
+    var lbl = $("goLabel");
+    if(on){ lbl.innerHTML = '<span class="spin"></span>'; }
+    else { lbl.textContent = label; }
+  }
+  function suggest(){
+    var msg = $("msg").value.trim();
+    if(!msg){ $("msg").focus(); return; }
+    $("replyErr").classList.add("hidden");
+    busy($("go"), "اقترح رد", true);
+    var clinic = loadClinic();
+    fetch("api/reply", {
+      method:"POST",
+      headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({message: msg, clinic: clinic})
+    }).then(function(r){ return r.json().then(function(j){ return {s:r.status, j:j}; }); })
+      .then(function(res){
+        busy($("go"), "اقترح رد", false);
+        if(!res.j.ok){ throw new Error(res.j.error || "الطلب فشل"); }
+        showReply(res.j);
+      })
+      .catch(function(e){
+        busy($("go"), "اقترح رد", false);
+        $("replyErr").classList.remove("hidden");
+        $("replyErr").textContent = (e && e.message) ? e.message : "مش قادر أوصل للجسر. شغّل start.bat على اللاب.";
+      });
+  }
+  function showReply(j){
+    $("replyCard").classList.remove("hidden");
+    $("replyText").value = j.reply || "";
+    var b = $("replyBadges");
+    b.innerHTML = "";
+    if(j.intent){ b.insertAdjacentHTML("beforeend", '<span class="badge">' + esc(j.intent) + "</span>"); }
+    if(j.handoff === true){ b.insertAdjacentHTML("beforeend", '<span class="badge warn">محتاج تدخل منك / الاستقبال</span>'); }
+    else if(j.handoff === false){ b.insertAdjacentHTML("beforeend", '<span class="badge ok">رد عادي</span>'); }
+    if(!j.parsed){ b.insertAdjacentHTML("beforeend", '<span class="badge bad">الصيغة كسرت — راجع النص</span>'); }
+    var m = j.meta || {};
+    $("replyMeta").textContent = [
+      m.latency_s != null ? (m.latency_s + " ثانية") : null,
+      m.completion_tokens ? (m.completion_tokens + " توكن") : null,
+      m.tokens_per_s ? (m.tokens_per_s + " توكن/ث") : null
+    ].filter(Boolean).join(" · ");
+  }
+  $("go").addEventListener("click", suggest);
+  $("again").addEventListener("click", suggest);
+  $("clear").addEventListener("click", function(){
+    $("msg").value = ""; $("replyCard").classList.add("hidden"); $("msg").focus();
+  });
+  $("copy").addEventListener("click", function(){
+    var t = $("replyText");
+    t.select(); t.setSelectionRange(0, 99999);
+    try{ document.execCommand("copy"); }catch(e){}
+    if(navigator.clipboard){ navigator.clipboard.writeText(t.value).catch(function(){}); }
+    var btn = $("copy"); var old = btn.textContent; btn.textContent = "اتنسخ ✓";
+    setTimeout(function(){ btn.textContent = old; }, 1400);
+  });
+
+  // ---------------------------------------------------------------- stt
+  var rec = null, chunks = [], t0 = 0, timerId = null;
+  function startTimer(){
+    t0 = Date.now();
+    $("timer").classList.remove("hidden");
+    timerId = setInterval(function(){
+      var s = Math.floor((Date.now()-t0)/1000);
+      $("timer").textContent = ("0"+Math.floor(s/60)).slice(-2) + ":" + ("0"+(s%60)).slice(-2);
+    }, 250);
+  }
+  function stopTimer(){ clearInterval(timerId); timerId = null; $("timer").classList.add("hidden"); }
+
+  $("mic").addEventListener("click", function(){
+    if(rec && rec.state === "recording"){ rec.stop(); return; }
+    if(!navigator.mediaDevices || !window.MediaRecorder){
+      sttError("المتصفح ده مش بيسجل صوت. استخدم Chrome أو ارفع ملف صوت.");
+      return;
+    }
+    navigator.mediaDevices.getUserMedia({audio:true}).then(function(stream){
+      chunks = [];
+      var mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus") ? "audio/webm;codecs=opus" : "";
+      rec = mime ? new MediaRecorder(stream, {mimeType:mime}) : new MediaRecorder(stream);
+      rec.ondataavailable = function(e){ if(e.data && e.data.size) chunks.push(e.data); };
+      rec.onstop = function(){
+        stream.getTracks().forEach(function(t){ t.stop(); });
+        $("mic").classList.remove("rec"); $("micHint").textContent = "بيحوّل…";
+        stopTimer();
+        var blob = new Blob(chunks, {type: chunks[0] ? chunks[0].type : "audio/webm"});
+        uploadAudio(blob);
+      };
+      rec.start();
+      $("mic").classList.add("rec");
+      $("micHint").textContent = "دوس تاني عشان توقف";
+      startTimer();
+    }).catch(function(e){
+      sttError("مش قادر أفتح المايك: " + (e && e.message ? e.message : e));
+    });
+  });
+
+  $("file").addEventListener("change", function(){
+    var f = $("file").files && $("file").files[0];
+    if(f) uploadAudio(f);
+  });
+
+  function sttError(msg){
+    $("sttErr").classList.remove("hidden");
+    $("sttErr").textContent = msg;
+    $("micHint").textContent = "دوس للتسجيل";
+    $("mic").classList.remove("rec");
+    stopTimer();
+  }
+
+  function uploadAudio(blob){
+    $("sttErr").classList.add("hidden");
+    $("micHint").textContent = "بيحوّل…";
+    fetch("api/transcribe?lang=ar", {
+      method:"POST",
+      headers:{"Content-Type": blob.type || "audio/webm"},
+      body: blob
+    }).then(function(r){ return r.json().then(function(j){ return {s:r.status, j:j}; }); })
+      .then(function(res){
+        $("micHint").textContent = "دوس للتسجيل";
+        if(!res.j.ok){ throw new Error(res.j.error || "التحويل فشل"); }
+        showTranscript(res.j);
+      })
+      .catch(function(e){ sttError((e && e.message) ? e.message : "التحويل فشل. الجسر شغال؟"); });
+  }
+
+  function showTranscript(j){
+    $("sttCard").classList.remove("hidden");
+    $("sttText").value = j.text || "";
+    renderGuard(j.guard || {});
+    var meta = [];
+    if(j.duration_s) meta.push("المدة " + j.duration_s + "ث");
+    if(j.elapsed_s) meta.push("التحويل " + j.elapsed_s + "ث");
+    if(j.rtf) meta.push("RTF " + j.rtf + "×");
+    $("sttMeta").textContent = meta.join(" · ");
+    var b = $("sttBadges");
+    b.innerHTML = '<span class="badge">مسودة للمراجعة</span>';
+  }
+
+  function renderGuard(g){
+    var wrap = $("guardChips");
+    wrap.innerHTML = "";
+    var checklist = g.checklist || [];
+    if(!checklist.length){
+      wrap.insertAdjacentHTML("beforeend", '<span class="chip ok">مفيش أرقام أو أدوية محتاجة تأكيد</span>');
+      return;
+    }
+    checklist.forEach(function(line){
+      var bad = /UNRESOLVED|غامض|AMBIG/i.test(line);
+      wrap.insertAdjacentHTML("beforeend", '<span class="chip' + (bad ? " bad" : "") + '">' + esc(line) + "</span>");
+    });
+  }
+
+  $("recheck").addEventListener("click", function(){
+    fetch("api/guard", {
+      method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({text: $("sttText").value})
+    }).then(function(r){ return r.json(); }).then(function(j){
+      if(j.ok) renderGuard(j); else sttError(j.error || "الفحص فشل");
+    }).catch(function(){ sttError("الفحص فشل. الجسر شغال؟"); });
+  });
+
+  $("sttCopy").addEventListener("click", function(){
+    var t = $("sttText");
+    t.select(); t.setSelectionRange(0, 99999);
+    try{ document.execCommand("copy"); }catch(e){}
+    if(navigator.clipboard){ navigator.clipboard.writeText(t.value).catch(function(){}); }
+  });
+})();
+</script>
+</body>
+</html>
