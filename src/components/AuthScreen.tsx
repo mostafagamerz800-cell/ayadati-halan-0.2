@@ -58,19 +58,24 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     }
   };
 
-  const handleSubmit = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent<HTMLFormElement>) => {
     e.preventDefault();
     setLocalError(null);
     clearError();
     setSuccessNotice(null);
 
-    if (!email.trim() || !password.trim()) {
-      setLocalError(isSignUp ? 'اكتب البريد الإلكتروني وكلمة المرور.' : AUTH_ERROR_MESSAGE);
-      return;
-    }
-
-    if (isSignUp && password.length < 6) {
-      setLocalError('كلمة المرور لازم تكون 6 أحرف على الأقل.');
+    if (isSignUp && signupEnabled) {
+      const emailField = e.currentTarget.elements.namedItem('email') as HTMLInputElement;
+      if (!email.trim() || emailField.validity.typeMismatch) {
+        setLocalError('اكتب بريد إلكتروني صحيح.');
+        return;
+      }
+      if (password.trim().length === 0 || password.length < 6) {
+        setLocalError('اكتب كلمة مرور من 6 أحرف على الأقل.');
+        return;
+      }
+    } else if (!email.trim() || !password.trim()) {
+      setLocalError(AUTH_ERROR_MESSAGE);
       return;
     }
 
@@ -184,7 +189,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
                     </svg><span>المتابعة باستخدام <bdi>Google</bdi></span></>}
           </button>
           <div className="auth-divider"><span>أو بالبريد الإلكتروني</span></div>
-          <form onSubmit={handleSubmit} noValidate={!isSignUp} className="auth-form">
+          <form onSubmit={handleSubmit} noValidate className="auth-form">
             {isSignUp && <>
               {!PILOT && <fieldset className="auth-role-field"><legend>هتستخدم العيادة كـ</legend><div className="auth-roles">
                 {([['doctor', 'طبيب', Stethoscope], ['receptionist', 'استقبال', Users], ['patient', 'مريض', User]] as const).map(([key, label, Icon]) => <button type="button" key={key} onClick={() => handleRoleChange(key)} aria-pressed={role === key}><Icon size={18} />{label}</button>)}

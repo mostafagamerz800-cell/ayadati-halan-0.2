@@ -214,7 +214,7 @@ export function PilotApp() {
               <a href="#/billing">محاسبة الدكاترة بالحجز — صفحة الفواتير</a>
             </p>
             <p className="billing-gateway-link" dir="rtl">
-              <a href="#/join">عندك عيادة؟ ابعت طلب تسجيل للأدمن</a>
+              <a href="#/join">عندك عيادة؟ سجّلها وافتح بوابة الدكتور</a>
             </p>
             {isAdmin && (
               <p className="billing-gateway-link" dir="rtl">

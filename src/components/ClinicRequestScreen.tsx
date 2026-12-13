@@ -13,12 +13,7 @@ type Props = {
   onPortals: () => void;
 };
 
-/**
- * Doctor self-signup. The account signs in normally, then asks for a clinic.
- * The write is a pending clinic record owned by the caller; the admin approves it
- * from the console (membership + users pointer + status active). Until then the
- * clinic accepts no bookings and the account has no staff role.
- */
+/** Clinic setup creates an active workspace and assigns its owner as doctor. */
 export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPortals }: Props) {
   const [phase, setPhase] = useState<"checking" | "form" | "pending">(signedIn ? "checking" : "form");
   const [clinicName, setClinicName] = useState("");
@@ -48,9 +43,17 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    if (!clinicName.trim()) {
+      setError("اكتب اسم العيادة.");
+      return;
+    }
+    if (!doctorName.trim()) {
+      setError("اكتب اسم الدكتور.");
+      return;
+    }
     const mobile = normalizeEgyptianMobile(phone);
     if (!mobile) {
-      setError("الطلب ما اتبعتش. راجع البيانات وحاول تاني.");
+      setError("اكتب رقم موبايل مصري من ١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015، أو اكتبه بصيغة +20 أو 0020.");
       return;
     }
     setBusy(true);
@@ -93,10 +96,9 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
         <>
           <h1>سجّل عيادتك</h1>
           <p>
-            الطلب بيتحفظ كسجل قيد المراجعة، مش عيادة شغالة. الحجز وبيانات المرضى مش هتفتح غير
-            بعد موافقة الأدمن.
+            بعد التسجيل تقدر تفتح بوابة الدكتور على طول، من غير انتظار موافقة.
           </p>
-          <form className="auth-form clinic-request-form" onSubmit={submit}>
+          <form className="auth-form clinic-request-form" onSubmit={submit} noValidate>
             <label htmlFor="clinic-name">اسم العيادة</label>
             <div className="auth-input-wrap">
               <input
@@ -123,6 +125,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
             <div className="auth-input-wrap">
               <input
                 id="clinic-phone"
+                type="tel"
                 required
                 dir="ltr"
                 inputMode="tel"

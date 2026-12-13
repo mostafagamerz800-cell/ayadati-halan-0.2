@@ -177,18 +177,26 @@ try {
   // ---- no approval gate: a doctor opens a working clinic immediately ----
   const o = await page();
   const ouid = await signup(o, "audit-owner", "د. مالك");
-  const created = await o.evaluate(async () => {
-    const b = await import("/src/lib/pilotBackend.ts");
-    try {
-      await b.createClinic({ name: "عيادة جديدة", doctorName: "د. مالك", phone: "01000000002" });
-      return "ok";
-    } catch (e) {
-      return "ERR " + String(e?.message || e);
-    }
-  });
-  check(created === "ok", "a doctor creates a clinic with no approval step");
   const newId = "clinic-" + ouid.slice(0, 10).toLowerCase();
+  await o.goto(base + "#/join");
+  const submitClinic = o.getByRole("button", {name:"افتح عيادتي",exact:true});
+  await submitClinic.click();
+  await o.getByRole("alert").filter({hasText:"اكتب اسم العيادة."}).waitFor();
+  await o.locator("#clinic-name").fill("عيادة جديدة");
+  await submitClinic.click();
+  await o.getByRole("alert").filter({hasText:"اكتب اسم الدكتور."}).waitFor();
+  await o.locator("#clinic-doctor").fill("د. مالك");
+  await o.locator("#clinic-phone").fill("0223456789");
+  await submitClinic.click();
+  await o.getByRole("alert").filter({hasText:"اكتب رقم موبايل مصري"}).waitFor();
+  check((await read("clinics/" + newId)) === null,"Arabic clinic field errors block the write before submission");
+  await shot(o, "clinic-signup-phone-error");
+  await o.locator("#clinic-phone").fill("00201000000002");
+  await submitClinic.click();
+  await o.locator('[data-portal="doctor"]').waitFor({timeout:20000});
+  check(true, "a doctor creates a clinic with no approval step");
   const created_clinic = await read("clinics/" + newId);
+  check(created_clinic?.phone === "+201000000002", "clinic signup stores the canonical +20 number");
   check(created_clinic?.status === "active", "the clinic is active straight away");
   check((await read(`clinics/${newId}/members/${ouid}`))?.role === "doctor", "the owner is its doctor immediately");
   check((await read(`users/${ouid}`))?.clinicId === newId, "the account points at its own clinic");
@@ -242,6 +250,15 @@ try {
   }
   check(true,"wrong password and unknown address have identical sign-in and reset responses");
   await shot(loginPage,"audit-reset-neutral");
+  await loginPage.getByRole("button", {name:"حساب جديد",exact:true}).click();
+  await loginPage.locator("#auth-email").fill("not-an-email");
+  await loginPage.getByRole("button", {name:"إنشاء حساب",exact:true}).click();
+  await loginPage.getByRole("alert").filter({hasText:"اكتب بريد إلكتروني صحيح."}).waitFor();
+  await loginPage.locator("#auth-email").fill("audit-new@example.invalid");
+  await loginPage.locator("#auth-password").fill("a");
+  await loginPage.getByRole("button", {name:"إنشاء حساب",exact:true}).click();
+  await loginPage.getByRole("alert").filter({hasText:"اكتب كلمة مرور من 6 أحرف على الأقل."}).waitFor();
+  check(true,"malformed signup fields get specific Arabic guidance");
 
   // ---- a patient cannot read the queue or another patient's card ----
   const denied = await p.evaluate(async () => {
