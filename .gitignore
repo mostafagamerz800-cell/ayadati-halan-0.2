@@ -11,3 +11,7 @@ coverage/
 bridge/models/
 bridge/bin/
 installer/dist/
+# local scribe server
+__pycache__/
+*.pyc
+server/scribe_v2/output/
