@@ -2202,7 +2202,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
             }`}
           >
             <Mic size={15} className="text-[#dce3d7]" />
-            <span>تجربة التسجيل الذكي</span>
+            <span>السكرايب (ambient)</span>
           </button>
           <button
             onClick={() => setActiveDoctorTab('assistant')}
