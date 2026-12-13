@@ -128,12 +128,27 @@ try{
   await ok('a visitor reads clinic content',assertSucceeds(getDoc(doc(anon,'clinics/clinic-a/content/home'))));
   await ok('another clinic owner cannot write it',assertFails(setDoc(doc(dbB,'clinics/clinic-a/content/home'),{title:'x',updatedAt:2})));
 
-  // ---- 9. admin approval path ----
-  await ok('admin activates a pending clinic',assertSucceeds(setDoc(doc(admin,'clinics/clinic-p'),clinic('clinic-p','dp','active'))));
-  await ok('admin assigns a membership',assertSucceeds(setDoc(doc(admin,'clinics/clinic-p/members/dp'),{role:'doctor'})));
-  await ok('admin writes the user pointer',assertSucceeds(setDoc(doc(admin,'users/dp'),{clinicId:'clinic-p',role:'doctor',updatedAt:2})));
-  await ok('a doctor cannot approve their own clinic',assertFails(setDoc(doc(dp,'clinics/clinic-p'),clinic('clinic-p','dp','active'))));
-  await ok('a doctor cannot write their own pointer',assertFails(setDoc(doc(dp,'users/dp'),{clinicId:'clinic-b',role:'doctor',updatedAt:3})));
+  // ---- 9. no approval gate: a doctor starts working immediately ----
+  const selfSignup=async(f,uid,clinicId)=>{
+    const b=writeBatch(f);
+    b.set(doc(f,`clinics/${clinicId}`),clinic(clinicId,uid,'active'));
+    b.set(doc(f,`clinics/${clinicId}/members/${uid}`),{role:'doctor'});
+    b.set(doc(f,`users/${uid}`),{clinicId,role:'doctor',updatedAt:1});
+    return b.commit();
+  };
+  await ok('a doctor signs up an active clinic with no approval',assertSucceeds(selfSignup(dp,'dp','clinic-dp2')));
+  await ok('a doctor cannot create a clinic owned by someone else',assertFails(setDoc(doc(dp,'clinics/clinic-z'),clinic('clinic-z','other','active'))));
+  await ok('a doctor cannot make themselves staff in another clinic',assertFails(setDoc(doc(dp,'clinics/clinic-a/members/dp'),{role:'doctor'})));
+  await ok('a doctor cannot point their account at another clinic',assertFails(setDoc(doc(dp,'users/dp'),{clinicId:'clinic-a',role:'doctor',updatedAt:3})));
+  await ok('admin suspends a clinic (oversight)',assertSucceeds(setDoc(doc(admin,'clinics/clinic-dp2'),clinic('clinic-dp2','dp','suspended'))));
+  // ---- 10. the public listing needs a confirmed email, the portal does not ----
+  const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
+  const unverified=db('dp');
+  const entry={id:'clinic-dp2',name:'عيادة د',specialty:'باطنة',address:'القاهرة',phone:'01000000002',updatedAt:1};
+  await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-dp2'),entry)));
+  await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('dp'),'clinicDirectory/clinic-dp2'),entry)));
+  await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-dp2'),{...entry,name:'x'})));
+  await ok('an admin lists any clinic',assertSucceeds(setDoc(doc(admin,'clinicDirectory/clinic-p'),{...entry,id:'clinic-p'})));
 
   console.log(`\n${pass} passed, ${fails.length} failed`);
   if(fails.length) console.log('FAILED:',fails.join(' | '));

@@ -235,8 +235,52 @@ export async function listDirectory():Promise<{id:string;name:string;specialty:s
  }catch{return [];}
 }
 
-// A doctor asks for a clinic. The rules only accept a pending record owned by the caller;
-// an admin approves it from the in-app admin screen (or the console before it exists).
+// A doctor signs up a clinic and starts working in it immediately: the clinic is active, the
+// owner is its doctor, and the account pointer is written in the same batch. No approval step,
+// no waiting for a human. The public listing is a separate step (publishDirectory).
+export async function createClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
+ const user=auth.currentUser;
+ if(!user||user.isAnonymous)throw Error('Sign in first');
+ const id=`clinic-${user.uid.slice(0,10).toLowerCase()}`;
+ const now=Date.now();
+ const batch=writeBatch(db);
+ batch.set(doc(db,`clinics/${id}`),{
+  id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
+  phone:input.phone.trim(),status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
+  slotMinutes:20,openFrom:'09:00',openTo:'17:00',
+ });
+ batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
+ batch.set(doc(db,`users/${user.uid}`),{clinicId:id,role:'doctor',updatedAt:now});
+ await batch.commit();
+ window.localStorage.setItem(REQUEST_KEY,id);
+ return id;
+}
+// The public listing, and the one check that guards it: a confirmed email on the account.
+// The portal never waits for this; only the directory entry does.
+export const emailVerified=()=>!!auth.currentUser?.emailVerified;
+export async function publishDirectory(input:{specialty?:string;address?:string}):Promise<void>{
+ return pilotAction(async()=>{
+  const user=auth.currentUser;if(!user)throw Error('Sign in first');
+  if(!user.emailVerified)throw Error('Confirm your email first');
+  const snap=await getDoc(doc(db,`clinics/${clinicId}`));
+  if(!snap.exists())throw Error('No clinic');
+  const c=snap.data();
+  const now=Date.now();
+  await setDoc(doc(db,`clinicDirectory/${clinicId}`),{
+   id:clinicId,name:String(c.name||''),specialty:(input.specialty||'').slice(0,100),
+   address:(input.address||'').slice(0,200),phone:String(c.phone||''),updatedAt:now,
+   slotMinutes:Number(c.slotMinutes)||20,openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
+  });
+ });
+}
+// Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
+export async function setClinicStatus(id:string,status:'active'|'suspended'){
+ return pilotAction(async()=>{
+  const snap=await getDoc(doc(db,`clinics/${id}`));
+  if(!snap.exists())throw Error('No clinic');
+  await updateDoc(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
+ });
+}
 export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');

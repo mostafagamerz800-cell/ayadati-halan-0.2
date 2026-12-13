@@ -1,7 +1,7 @@
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./AuthScreen";
-import { myClinicRequest, requestClinic } from "../lib/pilotBackend";
+import { createClinic, myClinicRequest } from "../lib/pilotBackend";
 import "./clinic-polish.css";
 import "./pilot.css";
 
@@ -50,8 +50,11 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
     setBusy(true);
     setError("");
     try {
-      await requestClinic({ name: clinicName, doctorName, phone });
-      setPhase("pending");
+      await createClinic({ name: clinicName, doctorName, phone });
+      // No approval step: the clinic is live, this account is its doctor, so reload into
+      // the doctor portal with the new clinic resolved.
+      window.location.hash = "#/doctor";
+      window.location.reload();
     } catch {
       setError("الطلب ما اتبعتش. راجع البيانات وحاول تاني.");
     } finally {
@@ -128,7 +131,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
               </div>
             )}
             <button className="auth-submit" type="submit" disabled={busy}>
-              {busy ? "جارٍ إرسال الطلب..." : "ابعت الطلب"}
+              {busy ? "جارٍ تجهيز العيادة..." : "افتح عيادتي"}
             </button>
           </form>
           <div className="clinic-request-actions">

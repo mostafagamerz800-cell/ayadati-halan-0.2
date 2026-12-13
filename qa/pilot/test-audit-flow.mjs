@@ -169,33 +169,57 @@ try {
   check((await read(`clinics/pilot-clinic-1/slots/${booking.slotId}`)) === null, "the cancelled slot is released");
   await shot(p, "audit-patient-cancelled");
 
-  // ---- the in-app admin approval ----
+  // ---- no approval gate: a doctor opens a working clinic immediately ----
+  const o = await page();
+  const ouid = await signup(o, "audit-owner", "د. مالك");
+  const created = await o.evaluate(async () => {
+    const b = await import("/src/lib/pilotBackend.ts");
+    try {
+      await b.createClinic({ name: "عيادة جديدة", doctorName: "د. مالك", phone: "01000000002" });
+      return "ok";
+    } catch (e) {
+      return "ERR " + String(e?.message || e);
+    }
+  });
+  check(created === "ok", "a doctor creates a clinic with no approval step");
+  const newId = "clinic-" + ouid.slice(0, 10).toLowerCase();
+  const created_clinic = await read("clinics/" + newId);
+  check(created_clinic?.status === "active", "the clinic is active straight away");
+  check((await read(`clinics/${newId}/members/${ouid}`))?.role === "doctor", "the owner is its doctor immediately");
+  check((await read(`users/${ouid}`))?.clinicId === newId, "the account points at its own clinic");
+  const pub = await o.evaluate(async () => {
+    const b = await import("/src/lib/pilotBackend.ts");
+    try {
+      await b.publishDirectory({ specialty: "باطنة" });
+      return "ok";
+    } catch {
+      return "refused";
+    }
+  });
+  check(pub === "refused", "the public listing waits for a confirmed email");
+  await o.goto(base + "#/doctor");
+  await o.reload();
+  await o.locator('[data-portal="doctor"]').waitFor({ timeout: 20000 });
+  check(true, "the doctor portal opens with no admin action");
+  await shot(o, "audit-owner-portal");
+
+  // ---- admin oversight: see clinics, suspend one ----
   const a = await page();
   const auid = await signup(a, "audit-admin", "إدارة مراجعة");
   await seed(`admins/${auid}`, { createdAt: Date.now() });
-  await seed("clinics/clinic-audit-new", {
-    id: "clinic-audit-new", name: "عيادة طلب", doctorName: "د. طلب", phone: "01000000002",
-    status: "pending", ownerUid: "pending-owner-uid", createdAt: Date.now(), updatedAt: Date.now(),
-  });
   await a.goto(base + "#/admin");
   await a.reload();
-  await a.getByRole("heading", { name: "طلبات العيادات", exact: true }).waitFor();
-  await a.locator('article[data-clinic-id="clinic-audit-new"]').waitFor();
-  await shot(a, "audit-admin-requests");
-  await a.locator('article[data-clinic-id="clinic-audit-new"] input').fill("باطنة");
-  await a.locator('article[data-clinic-id="clinic-audit-new"] button').click();
-  await a.locator('article[data-clinic-id="clinic-audit-new"]').waitFor({ state: "detached", timeout: 20000 });
-  let approved = null;
+  await a.getByRole("heading", { name: "العيادات", exact: true }).waitFor();
+  await a.locator(`article[data-clinic-id="${newId}"]`).waitFor();
+  await shot(a, "audit-admin-oversight");
+  await a.locator(`article[data-clinic-id="${newId}"] button`).first().click();
+  let suspended = null;
   for (let i = 0; i < 40; i++) {
-    approved = await read("clinics/clinic-audit-new");
-    if (approved?.status === "active") break;
+    suspended = await read("clinics/" + newId);
+    if (suspended?.status === "suspended") break;
     await a.waitForTimeout(250);
   }
-  await shot(a, "audit-admin-approved");
-  check(approved.status === "active", "the admin approval activates the clinic");
-  check((await read("clinics/clinic-audit-new/members/pending-owner-uid"))?.role === "doctor", "the owner becomes the clinic doctor");
-  check((await read("users/pending-owner-uid"))?.clinicId === "clinic-audit-new", "the owner gets the clinic pointer");
-  check((await read("clinicDirectory/clinic-audit-new"))?.name === "عيادة طلب", "the public directory entry is published");
+  check(suspended?.status === "suspended", "an admin can suspend a clinic as oversight");
 
   // ---- a patient cannot read the queue or another patient's card ----
   const denied = await p.evaluate(async () => {

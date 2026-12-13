@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
-import { approveClinic, listClinics, type PendingClinic } from "../lib/pilotBackend";
+import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
 import { ThemeToggle } from "./ThemeToggle";
 import "./secure-portals.css";
 import "./admin.css";
@@ -32,6 +32,20 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     void load();
   }, []);
 
+  const toggle = async (clinic: PendingClinic) => {
+    if (busy) return;
+    setBusy(clinic.id);
+    setError("");
+    try {
+      await setClinicStatus(clinic.id, clinic.status === "active" ? "suspended" : "active");
+      await load();
+    } catch {
+      setError("التغيير ما اتحفظش. حاول تاني.");
+    } finally {
+      setBusy("");
+    }
+  };
+
   const approve = async (clinic: PendingClinic) => {
     if (busy) return;
     setBusy(clinic.id);
@@ -56,8 +70,8 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
           <span className="portal-eyebrow">
             <ShieldCheck size={15} /> إدارة عيادتي حالا
           </span>
-          <h1>طلبات العيادات</h1>
-          <p>الموافقة بتخلي العيادة نشطة، وبتدي صاحب الطلب صلاحية طبيب، وبتنشر بياناتها العامة.</p>
+          <h1>العيادات</h1>
+          <p>إشراف مش بوابة: أي دكتور بيفتح عيادته بنفسه على طول. من هنا تقدر توقف عيادة أو ترجّعها.</p>
         </div>
         <div className="admin-head-actions">
           <ThemeToggle inline />
@@ -70,7 +84,7 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
 
       <section className="portal-panel">
         <div className="portal-section-heading">
-          <h2>بانتظار الموافقة</h2>
+          <h2>عيادات موقوفة أو قديمة</h2>
           <span className="portal-count">{pending.length}</span>
         </div>
         {loading ? (
@@ -128,6 +142,13 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
                 <span className={`admin-status ${clinic.status}`}>
                   <Clock3 size={14} /> {clinic.status === "active" ? "نشطة" : clinic.status}
                 </span>
+                <button
+                  className="portal-button"
+                  disabled={!!busy}
+                  onClick={() => void toggle(clinic)}
+                >
+                  {clinic.status === "active" ? "إيقاف" : "تفعيل"}
+                </button>
               </article>
             ))}
           </div>
