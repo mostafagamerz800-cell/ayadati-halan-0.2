@@ -59,7 +59,7 @@ import {
   Check,
   Mic
 } from 'lucide-react';
-import { AmbientDemoTab } from './components/AmbientDemoTab';
+import { LocalTranscribeTab } from './components/LocalTranscribeTab';
 import { DoctorAssistant } from './components/DoctorAssistant';
 import { useAuth } from './context/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
@@ -2254,7 +2254,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
 
         {/* TAB 2: AMBIENT RECORDING DEMO (LOCAL ONLY) */}
         {activeDoctorTab === 'ambient' && (
-          <AmbientDemoTab />
+          <LocalTranscribeTab />
         )}
 
         {/* TAB 2B: LOCAL MODEL ASSISTANT (reply + transcription, doctor side only) */}
