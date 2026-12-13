@@ -2,3 +2,10 @@
 html[data-theme='dark'] .pilot-app{background:#10221f;color:#f8f6f0}html[data-theme='dark'] .pilot-app .clinic-button.secondary,html[data-theme='dark'] .pilot-nav .clinic-button.secondary{background:#17312c;color:#f8f6f0;border-color:#3f5d52}html[data-theme='dark'] .pilot-app .clinic-button.primary,html[data-theme='dark'] .pilot-nav .clinic-button.primary{background:#e5bc62;color:#10221f}html[data-theme='dark'] .pilot-app .booking-progress li{color:#bbcac0}html[data-theme='dark'] .pilot-app .booking-progress li.active{color:#f8f6f0}html[data-theme='dark'] .pilot-app .notice{background:#1c3a33;color:#f8f6f0;border-color:#3f5d52}@media(max-width:700px){.pilot-intro .clinic-art{display:none}}
 /* The login theme button is fixed at the top. Keep the pilot notice clear of it. */
 body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
+
+/* Doctor clinic request: a plain review screen, not a working clinic. */
+.clinic-request{max-width:640px;margin-inline:auto;text-align:start}
+.clinic-request h1{font-size:1.5rem;margin-block:0 12px}
+.clinic-request p{margin-block:0 12px;line-height:1.8}
+.clinic-request-form{margin-block:20px}
+.clinic-request-actions{display:flex;gap:12px;flex-wrap:wrap;margin-top:18px}

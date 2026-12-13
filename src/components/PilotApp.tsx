@@ -4,6 +4,7 @@ import { ClinicExperience } from "./ClinicExperience";
 import { AuthScreen } from "./AuthScreen";
 import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
+import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import {
   DoctorPortal,
   PatientPortal,
@@ -109,6 +110,18 @@ export function PilotApp() {
         <BillingPage onBack={() => go("#/portals")} />
       </div>
     );
+  if (route.startsWith("#/join"))
+    return (
+      <>
+        {chrome}
+        <ClinicRequestScreen
+          signedIn={!!currentUser}
+          onChangePortal={() => go("#/portals")}
+          onLogout={leave}
+          onPortals={() => go("#/portals")}
+        />
+      </>
+    );
   if (route.startsWith("#/clinic/"))
     return (
       <>
@@ -163,6 +176,9 @@ export function PilotApp() {
             <PortalGateway onChoose={choose} />
             <p className="billing-gateway-link" dir="rtl">
               <a href="#/billing">محاسبة الدكاترة بالحجز — صفحة الفواتير</a>
+            </p>
+            <p className="billing-gateway-link" dir="rtl">
+              <a href="#/join">عندك عيادة؟ ابعت طلب تسجيل للأدمن</a>
             </p>
           </>
         )}

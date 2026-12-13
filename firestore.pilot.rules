@@ -1,6 +1,12 @@
 rules_version = '2';
 service cloud.firestore {
  match /databases/{database}/documents {
+  // Admin and service accounts. Unchanged from the revision live in the console (2 Dec 2026).
+  function isAdmin() { return request.auth != null && request.auth.uid == 'VLCq1Wwd64gt4v6QtAj1NkwLbpF2'; }
+  function isAlerts() { return request.auth != null && request.auth.uid == 'OVWCZYxaOwhQEI7xDqVlSNomlPR2'; }
+  match /adminConsole/{doc} { allow read, write: if isAdmin(); }
+  match /{document=**} { allow read: if isAdmin(); }
+  match /clinics/{c}/bookings/{id} { allow get, list: if isAlerts(); }
   function signed() { return request.auth != null && request.auth.token.firebase.sign_in_provider != 'anonymous'; }
   function member(c) { return /databases/$(database)/documents/clinics/$(c)/members/$(request.auth.uid); }
   function role(c, r) { return signed() && exists(member(c)) && get(member(c)).data.role == r; }
@@ -8,6 +14,8 @@ service cloud.firestore {
   function booking(c, id) { return /databases/$(database)/documents/clinics/$(c)/bookings/$(id); }
   function counter(c) { return /databases/$(database)/documents/clinics/$(c)/meta/turnCounter; }
   function room(c) { return /databases/$(database)/documents/clinics/$(c)/meta/queueState; }
+  function clinicPath(c) { return /databases/$(database)/documents/clinics/$(c); }
+  function clinicActive(c) { return exists(clinicPath(c)) && get(clinicPath(c)).data.status == 'active'; }
   function valid(d, id) {
    return d.keys().hasOnly(['id','name','phone','type','date','note','status','turn','createdBy','createdAt','updatedAt'])
     && d.keys().hasAll(['id','name','phone','type','date','note','status','turn','createdBy','createdAt','updatedAt'])
@@ -18,13 +26,47 @@ service cloud.firestore {
     && d.status in ['requested','confirmed','arrived','in-consult','done','cancelled','no-show']
     && (d.turn == null || (d.turn is int && d.turn > 0));
   }
+  function validClinic(d, c) {
+   return d.keys().hasOnly(['id','name','doctorName','phone','specialty','status','ownerUid','createdAt','updatedAt'])
+    && d.keys().hasAll(['id','name','doctorName','phone','status','ownerUid','createdAt','updatedAt'])
+    && d.id == c
+    && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+    && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
+    && d.phone is string && d.phone.matches('^[0-9+][0-9 ]{7,19}$')
+    && d.status in ['pending','active','suspended']
+    && d.ownerUid is string && d.ownerUid.size() > 0 && d.ownerUid.size() <= 128
+    && d.createdAt is int && d.updatedAt is int
+    && (!('specialty' in d) || (d.specialty is string && d.specialty.size() <= 100));
+  }
+  function validPointer(d, uid) {
+   return d.keys().hasOnly(['clinicId','role','updatedAt'])
+    && d.keys().hasAll(['clinicId','role','updatedAt'])
+    && d.clinicId is string && d.clinicId.size() > 0 && d.clinicId.size() <= 128
+    && d.role in ['doctor','receptionist']
+    && d.updatedAt is int;
+  }
+  match /clinics/{c} {
+   allow get: if signed() && (resource.data.ownerUid == request.auth.uid || staff(c) || isAdmin());
+   allow list: if isAdmin();
+   allow create: if signed() && request.resource.data.ownerUid == request.auth.uid
+    && request.resource.data.status == 'pending' && validClinic(request.resource.data, c);
+   allow update: if isAdmin() && validClinic(request.resource.data, c);
+   allow delete: if false;
+  }
+  match /users/{uid} {
+   allow get: if signed() && request.auth.uid == uid;
+   allow list, delete: if false;
+   allow create, update: if isAdmin() && validPointer(request.resource.data, uid);
+  }
   match /clinics/{c}/members/{uid} {
    allow get: if signed() && request.auth.uid == uid;
-   allow list, write: if false;
+   allow list: if false;
+   allow create, update: if isAdmin() && request.resource.data.role in ['doctor','receptionist'];
+   allow delete: if isAdmin();
   }
   match /clinics/{c}/bookings/{id} {
    allow get, list: if signed() && (resource.data.createdBy == request.auth.uid || staff(c));
-   allow create: if c == 'pilot-clinic-1' && signed() && valid(request.resource.data,id)
+   allow create: if (c == 'pilot-clinic-1' || clinicActive(c)) && signed() && valid(request.resource.data,id)
     && request.resource.data.createdBy == request.auth.uid
     && request.resource.data.status == 'requested' && request.resource.data.turn == null;
    allow update: if valid(request.resource.data,id)
