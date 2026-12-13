@@ -85,12 +85,17 @@ async function book(p, name, phone) {
   const form = p.locator(".booking-stepper");
   await form.locator("button[type=submit]").click();
   await form.locator("input:not([type])").first().fill(name);
-  await form.locator("input[type=tel]").fill(phone);
+  await form.locator("input[type=tel]").fill("0223456789");
   await form.locator("input[type=date]").fill(tomorrow());
   await form.locator(".slot-chip").first().waitFor();
   const slots = await form.locator(".slot-chip").count();
   check(slots > 0, "the day offers bookable times (" + slots + ")");
   await form.locator(".slot-chip").first().click();
+  await form.locator("button[type=submit]").click();
+  await form.getByRole("alert").filter({hasText:"010 أو 011 أو 012 أو 015"}).waitFor();
+  check((await listBookings()).length === 0, "landline is rejected by the form before saving");
+  await shot(p, "audit-phone-validation");
+  await form.locator("input[type=tel]").fill(phone);
   await shot(p, "audit-slot-picker");
   await form.locator("button[type=submit]").click();
   await form.locator("button[type=submit]").click();
@@ -107,7 +112,7 @@ try {
 
   const p = await page();
   const puid = await signup(p, "audit-patient", "مريض مراجعة");
-  await book(p, "مريض مراجعة", "01012345678");
+  await book(p, "مريض مراجعة", "00201012345678");
 
   // ---- what the write actually produced ----
   const rows = await listBookings();
@@ -220,6 +225,23 @@ try {
     await a.waitForTimeout(250);
   }
   check(suspended?.status === "suspended", "an admin can suspend a clinic as oversight");
+
+  // All auth outcomes use the same visible message; reset does not confirm registration.
+  const loginPage = await page();
+  await loginPage.getByRole("button", { name:"دخول بوابة المريض", exact:true }).click();
+  const neutral = "تعذر إكمال العملية. راجع البيانات وحاول تاني.";
+  const resetNotice = "لو فيه حساب مرتبط بالبريد ده والإرسال متاح";
+  for (const email of ["audit-patient@example.invalid", "audit-unknown@example.invalid"]) {
+    await loginPage.locator("#auth-email").fill(email);
+    await loginPage.locator("#auth-password").fill("not-a-real-password");
+    await loginPage.getByRole("button", {name:"تسجيل الدخول",exact:true}).last().click();
+    await loginPage.getByRole("alert").filter({hasText:neutral}).waitFor();
+    await loginPage.locator("#auth-email").fill(email);
+    await loginPage.getByRole("button", {name:"نسيت كلمة المرور؟",exact:true}).click();
+    await loginPage.getByRole("status").filter({hasText:resetNotice}).waitFor();
+  }
+  check(true,"wrong password and unknown address have identical sign-in and reset responses");
+  await shot(loginPage,"audit-reset-neutral");
 
   // ---- a patient cannot read the queue or another patient's card ----
   const denied = await p.evaluate(async () => {

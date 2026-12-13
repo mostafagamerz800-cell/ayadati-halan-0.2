@@ -1,3 +1,4 @@
+import { normalizeEgyptianMobile } from "../lib/egyptianMobile";
 import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./AuthScreen";
@@ -47,10 +48,15 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   const submit = async (event: FormEvent) => {
     event.preventDefault();
     if (busy) return;
+    const mobile = normalizeEgyptianMobile(phone);
+    if (!mobile) {
+      setError("الطلب ما اتبعتش. راجع البيانات وحاول تاني.");
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await createClinic({ name: clinicName, doctorName, phone });
+      await createClinic({ name: clinicName, doctorName, phone: mobile });
       // No approval step: the clinic is live, this account is its doctor, so reload into
       // the doctor portal with the new clinic resolved.
       window.location.hash = "#/doctor";

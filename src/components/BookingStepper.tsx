@@ -17,7 +17,6 @@ import {
 import { addBooking } from "../lib/devSync";
 import {
   availableSlots,
-  normalizePilotPhone,
   readBookingDraft,
   saveBookingDraft,
   clearBookingDraft,
@@ -25,12 +24,12 @@ import {
   type Slot,
 } from "../lib/pilotBackend";
 
-export const normalizeEgyptianMobile = (value: string) => {
-  const western = value
-    .replace(/[٠-٩]/g, (digit) => String("٠١٢٣٤٥٦٧٨٩".indexOf(digit)))
-    .replace(/[\s()\-]/g, "");
-  return western.replace(/^(?:\+20|0020)/, "0");
-};
+import { normalizeEgyptianMobile } from "../lib/egyptianMobile";
+
+const mobileError = (lang: Language) => lang === "ar"
+  ? "اكتب رقم موبايل مصري من ١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015، أو اكتبه بصيغة +20 أو 0020."
+  : "Enter an Egyptian mobile number starting with 010, 011, 012 or 015. You can also use +20 or 0020.";
+
 export function BookingStepper({
   lang,
   config = clinicConfig,
@@ -98,11 +97,10 @@ export function BookingStepper({
         setError(translate(lang, "text_8f7f6b0355"));
         return;
       }
-      if (!/^01[0125]\d{8}$/.test(normalizeEgyptianMobile(form.phone))) {
-        setError(translate(lang, "text_9317614313"));
+      if (!normalizeEgyptianMobile(form.phone)) {
+        setError(mobileError(lang));
         return;
       }
-      if(PILOT&&!normalizePilotPhone(form.phone)){setError('اكتب رقم موبايل مصري صحيح، زي 01012345678.');return;}
       if(PILOT&&(!form.date||!form.slotId)){setError('اختار اليوم والساعة اللي تناسبك.');return;}
       if (form.date && form.date < minDate) {
         setError(translate(lang, "text_f1acab8c7c"));
@@ -173,11 +171,13 @@ export function BookingStepper({
           else {
             // DEV-COPY Stage 1: actually file the request into the shared
             // demo store so reception sees it (fake data, this device only).
+            const phone = normalizeEgyptianMobile(form.phone);
+            if (!phone) { setError(mobileError(lang)); return; }
             if(writeLock.current)return;
             writeLock.current=true;setSaving(true);
             try { await addBooking({
               name: form.name,
-              phone: normalizeEgyptianMobile(form.phone),
+              phone: PILOT ? phone : `0${phone.slice(3)}`,
               type: form.type,
               date: form.date,
               note: PILOT ? "" : form.note,

@@ -1,3 +1,4 @@
+import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
 import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
@@ -66,11 +67,6 @@ if(PILOT) onAuthStateChanged(auth,async user=>{
 });
 
 // ---- phone + slot helpers ----
-export const normalizePilotPhone=(value:string)=>{
- const western=value.replace(/[٠-٩]/g,d=>String('٠١٢٣٤٥٦٧٨٩'.indexOf(d))).replace(/[\s()\-]/g,'');
- const digits=western.replace(/^(?:\+20|0020|0)/,'');
- return /^1[0125][0-9]{8}$/.test(digits)?`+20${digits}`:'';
-};
 const pad=(n:number)=>String(n).padStart(2,'0');
 export const slotIdFor=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const slotLabel=(id:string)=>id.slice(11);
@@ -119,7 +115,7 @@ export async function addPilotBooking(data:BookingDraft):Promise<MvpBooking>{
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user||user.isAnonymous)throw Error('Sign in first');
   if(data.note.trim())throw Error('No clinical notes in pilot');
-  const phone=normalizePilotPhone(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
+  const phone=normalizeEgyptianMobile(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
   const ref=doc(bookings()),now=Date.now();
   const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
@@ -219,12 +215,14 @@ export async function listClinics():Promise<PendingClinic[]>{
 export async function approveClinic(clinic:PendingClinic,specialty=''){
  return pilotAction(async()=>{
   const admin=auth.currentUser;if(!admin)throw Error('Sign in first');
+  const phone=normalizeEgyptianMobile(clinic.phone);
+  if(!phone)throw Error('Phone must be an Egyptian mobile');
   const now=Date.now();
   const batch=writeBatch(db);
-  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone:clinic.phone,specialty,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,specialty,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
-  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,specialty,address:'',phone:clinic.phone,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,specialty,address:'',phone,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
   await batch.commit();
  });
 }
@@ -241,12 +239,14 @@ export async function listDirectory():Promise<{id:string;name:string;specialty:s
 export async function createClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');
+ const phone=normalizeEgyptianMobile(input.phone);
+ if(!phone)throw Error('Phone must be an Egyptian mobile');
  const id=`clinic-${user.uid.slice(0,10).toLowerCase()}`;
  const now=Date.now();
  const batch=writeBatch(db);
  batch.set(doc(db,`clinics/${id}`),{
   id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
-  phone:input.phone.trim(),status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
+  phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
  });
  batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
@@ -265,10 +265,12 @@ export async function publishDirectory(input:{specialty?:string;address?:string}
   const snap=await getDoc(doc(db,`clinics/${clinicId}`));
   if(!snap.exists())throw Error('No clinic');
   const c=snap.data();
+  const phone=normalizeEgyptianMobile(String(c.phone||''));
+  if(!phone)throw Error('Phone must be an Egyptian mobile');
   const now=Date.now();
   await setDoc(doc(db,`clinicDirectory/${clinicId}`),{
    id:clinicId,name:String(c.name||''),specialty:(input.specialty||'').slice(0,100),
-   address:(input.address||'').slice(0,200),phone:String(c.phone||''),updatedAt:now,
+   address:(input.address||'').slice(0,200),phone,updatedAt:now,
    slotMinutes:Number(c.slotMinutes)||20,openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
   });
  });
@@ -284,13 +286,15 @@ export async function setClinicStatus(id:string,status:'active'|'suspended'){
 export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');
+ const phone=normalizeEgyptianMobile(input.phone);
+ if(!phone)throw Error('Phone must be an Egyptian mobile');
  const id=`clinic-${user.uid.slice(0,10).toLowerCase()}`;
  const now=Date.now();
  await setDoc(doc(db,`clinics/${id}`),{
   id,
   name:input.name.trim().slice(0,100),
   doctorName:input.doctorName.trim().slice(0,100),
-  phone:input.phone.trim(),
+  phone,
   status:'pending',
   ownerUid:user.uid,
   createdAt:now,

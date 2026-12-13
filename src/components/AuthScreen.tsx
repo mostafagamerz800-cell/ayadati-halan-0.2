@@ -19,7 +19,7 @@ import {
   HeartPulse,
   Info
 } from 'lucide-react';
-import { useAuth } from '../context/AuthContext';
+import { AUTH_ERROR_MESSAGE, useAuth } from '../context/AuthContext';
 import {ThemeToggle} from './ThemeToggle';
 import { ClinicIllustration } from './ClinicIllustration';
 import './clinic-polish.css';
@@ -51,9 +51,8 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     setIsGoogleLoading(true);
     try {
       await signInWithGoogle();
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Google sign-in failed';
-      setLocalError(msg);
+    } catch {
+      setLocalError(AUTH_ERROR_MESSAGE);
     } finally {
       setIsGoogleLoading(false);
     }
@@ -66,7 +65,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     setSuccessNotice(null);
 
     if (!email.trim() || !password.trim()) {
-      setLocalError('اكتب البريد الإلكتروني وكلمة المرور.');
+      setLocalError(isSignUp ? 'اكتب البريد الإلكتروني وكلمة المرور.' : AUTH_ERROR_MESSAGE);
       return;
     }
 
@@ -88,9 +87,8 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
       } else {
         await login(email.trim(), password);
       }
-    } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Authentication failed';
-      setLocalError(msg);
+    } catch {
+      setLocalError(AUTH_ERROR_MESSAGE);
     } finally {
       setIsSubmitting(false);
     }
@@ -98,18 +96,20 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
 
   // A lost password is the most common way back into a clinic account, and it costs nothing.
   const handleReset = async () => {
+    if (isSubmitting || isGoogleLoading) return;
     setLocalError(null);
     clearError();
     setSuccessNotice(null);
-    if (!email.trim()) {
-      setLocalError('اكتب بريدك الإلكتروني الأول، وبعدين اطلب لينك تغيير كلمة المرور.');
+    if (!email.trim() || !/^[^\s@]+@[^\s@]+$/.test(email.trim())) {
+      setLocalError(AUTH_ERROR_MESSAGE);
       return;
     }
+    setIsSubmitting(true);
     try {
       await resetPassword(email.trim());
-      setSuccessNotice('لو البريد ده مسجل عندنا، وصلك لينك تغيير كلمة المرور. راجع صندوق الوارد والسبام.');
-    } catch {
-      /* AuthContext puts the reason in its own error. */
+      setSuccessNotice('لو فيه حساب مرتبط بالبريد ده والإرسال متاح، هيوصلك رابط تغيير كلمة المرور. راجع صندوق الوارد والرسائل غير المرغوب فيها.');
+    } finally {
+      setIsSubmitting(false);
     }
   };
 
@@ -184,7 +184,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
                     </svg><span>المتابعة باستخدام <bdi>Google</bdi></span></>}
           </button>
           <div className="auth-divider"><span>أو بالبريد الإلكتروني</span></div>
-          <form onSubmit={handleSubmit} className="auth-form">
+          <form onSubmit={handleSubmit} noValidate={!isSignUp} className="auth-form">
             {isSignUp && <>
               {!PILOT && <fieldset className="auth-role-field"><legend>هتستخدم العيادة كـ</legend><div className="auth-roles">
                 {([['doctor', 'طبيب', Stethoscope], ['receptionist', 'استقبال', Users], ['patient', 'مريض', User]] as const).map(([key, label, Icon]) => <button type="button" key={key} onClick={() => handleRoleChange(key)} aria-pressed={role === key}><Icon size={18} />{label}</button>)}
@@ -199,7 +199,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
             <label htmlFor="auth-password">كلمة المرور {isSignUp && <span className="auth-optional">6 أحرف على الأقل</span>}</label>
             <div className="auth-input-wrap"><Lock size={18} /><input id="auth-password" name="password" type={showPassword ? 'text' : 'password'} autoComplete={isSignUp ? 'new-password' : 'current-password'} required dir="ltr" placeholder="••••••••" value={password} onChange={e => setPassword(e.target.value)} /><button className="auth-eye" type="button" aria-label={showPassword ? 'إخفاء كلمة المرور' : 'إظهار كلمة المرور'} aria-pressed={showPassword} onClick={() => setShowPassword(!showPassword)}>{showPassword ? <EyeOff size={18} /> : <Eye size={18} />}</button></div>
             <button className="auth-submit" type="submit" disabled={isSubmitting || isGoogleLoading}>{isSubmitting ? <><span className="auth-spinner" />{isSignUp ? 'جارٍ إنشاء الحساب...' : 'جارٍ تسجيل الدخول...'}</> : <>{isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول'}<ArrowRight size={18} /></>}</button>
-            {!isSignUp && <button type="button" className="auth-text-button auth-reset" onClick={handleReset} disabled={isSubmitting}>نسيت كلمة المرور؟</button>}
+            {!isSignUp && <button type="button" className="auth-text-button auth-reset" onClick={handleReset} disabled={isSubmitting || isGoogleLoading}>نسيت كلمة المرور؟</button>}
           </form>
           {!PILOT && <details className="auth-demo"><summary>جرّب الواجهة من غير حساب <span>تجريبي</span></summary>
             <p>بيانات وهمية لاختبار الواجهة فقط.</p>

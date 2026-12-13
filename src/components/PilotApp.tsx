@@ -100,10 +100,11 @@ export function PilotApp() {
     }
   };
   const requested = portalFromHash(route);
+  const showingAuthForm = !currentUser && (requested !== null || route.startsWith("#/join"));
   const chrome = (
     <>
       <PilotNotice />
-      {error && (
+      {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
           {error}
         </aside>

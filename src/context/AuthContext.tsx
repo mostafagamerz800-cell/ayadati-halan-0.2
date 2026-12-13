@@ -15,6 +15,8 @@ import {
 import { doc, getDoc, setDoc, serverTimestamp } from 'firebase/firestore';
 import { auth, db, isPlaceholderConfig } from '../lib/firebase';
 
+export const AUTH_ERROR_MESSAGE = 'تعذر إكمال العملية. راجع البيانات وحاول تاني.';
+
 export interface UserProfile {
   uid: string;
   email: string | null;
@@ -60,41 +62,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
   const [error, setError] = useState<string | null>(null);
   const isPlaceholder = isPlaceholderConfig();
 
-  // Helper to extract clean error message
-  const formatAuthError = (err: unknown): string => {
-    if (err && typeof err === 'object' && 'code' in err) {
-      const code = String((err as { code: string }).code);
-      switch (code) {
-        case 'auth/popup-closed-by-user':
-          return 'Google sign-in popup was closed before completing.';
-        case 'auth/cancelled-popup-request':
-          return 'The Google sign-in request was cancelled.';
-        case 'auth/popup-blocked':
-          return 'The Google sign-in popup was blocked by your browser. Please allow popups for this site.';
-        case 'auth/unauthorized-domain':
-          return 'This domain is not authorized in Firebase Auth. Please verify Authorized Domains in Firebase Console.';
-        case 'auth/invalid-email':
-          return 'Invalid email address format.';
-        case 'auth/user-disabled':
-          return 'This user account has been disabled.';
-        case 'auth/user-not-found':
-        case 'auth/wrong-password':
-        case 'auth/invalid-credential':
-          return 'Invalid email or password. Please verify and try again.';
-        case 'auth/email-already-in-use':
-          return 'An account already exists with this email address. Try logging in.';
-        case 'auth/weak-password':
-          return 'Password should be at least 6 characters.';
-        case 'auth/network-request-failed':
-          return 'Network connection error. Check your connection or Firebase project config.';
-        case 'auth/api-key-not-valid':
-        case 'auth/invalid-api-key':
-          return 'Firebase API key is invalid or not yet configured in .env. You can use Demo Mode below.';
-        default:
-          return (err as unknown as { message?: string })?.message || 'An error occurred during authentication.';
-      }
-    }
-    return err instanceof Error ? err.message : 'Authentication failed.';
+  const rejectAuth = (): never => {
+    setError(AUTH_ERROR_MESSAGE);
+    throw new Error(AUTH_ERROR_MESSAGE);
   };
 
   // Fetch or create user document in Firestore
@@ -263,10 +233,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setCurrentUser(profile);
       setFirebaseUser(userCredential.user);
       sessionStorage.removeItem('ayadatihala_demo_user');
-    } catch (err) {
-      const formatted = formatAuthError(err);
-      setError(formatted);
-      throw new Error(formatted);
+    } catch {
+      rejectAuth();
     } finally {
       setLoading(false);
     }
@@ -331,10 +299,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setFirebaseUser(user);
       setCurrentUser(userDocData);
       sessionStorage.removeItem('ayadatihala_demo_user');
-    } catch (err) {
-      const formatted = formatAuthError(err);
-      setError(formatted);
-      throw new Error(formatted);
+    } catch {
+      rejectAuth();
     } finally {
       setLoading(false);
     }
@@ -359,10 +325,8 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       setFirebaseUser(user);
       setCurrentUser(profile);
       sessionStorage.removeItem('ayadatihala_demo_user');
-    } catch (err) {
-      const formatted = formatAuthError(err);
-      setError(formatted);
-      throw new Error(formatted);
+    } catch {
+      rejectAuth();
     } finally {
       setLoading(false);
     }
@@ -428,10 +392,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     setError(null);
     try {
       await sendPasswordResetEmail(auth, email.trim());
-    } catch (err) {
-      const formatted = formatAuthError(err);
-      setError(formatted);
-      throw new Error(formatted);
+    } catch {
+      // Keep the same response for all provider outcomes. Some Firebase projects
+      // otherwise return different errors for existing and unknown addresses.
     }
   };
 

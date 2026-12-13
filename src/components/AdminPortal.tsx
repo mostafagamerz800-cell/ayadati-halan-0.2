@@ -134,7 +134,7 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
         ) : (
           <div className="admin-list">
             {others.map((clinic) => (
-              <article key={clinic.id} className="admin-row compact">
+              <article key={clinic.id} className="admin-row compact" data-clinic-id={clinic.id}>
                 <div className="admin-row-main">
                   <h3>{clinic.name || clinic.id}</h3>
                   <small>{clinic.doctorName}</small>

@@ -104,7 +104,7 @@ service cloud.firestore {
         && d.id == c
         && d.name is string && d.name.size() > 0 && d.name.size() <= 100
         && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
-        && d.phone is string && d.phone.matches('^[0-9+][0-9 ]{7,19}$')
+        && d.phone is string
         && d.status in ['pending', 'active', 'suspended']
         && d.ownerUid is string && validId(d.ownerUid)
         && d.createdAt is int && d.updatedAt is int
@@ -170,8 +170,10 @@ service cloud.firestore {
       allow create: if signed()
         && request.resource.data.ownerUid == request.auth.uid
         && request.resource.data.status in ['active', 'pending']
-        && validClinic(request.resource.data, c);
-      allow update: if isAdmin() && validClinic(request.resource.data, c);
+        && validClinic(request.resource.data, c)
+        && validPhone(request.resource.data.phone);
+      allow update: if isAdmin() && validClinic(request.resource.data, c)
+        && (request.resource.data.phone == resource.data.phone || validPhone(request.resource.data.phone));
       allow delete: if false;
     }
 
@@ -187,6 +189,7 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt',
                                                  'slotMinutes', 'openFrom', 'openTo'])
         && request.resource.data.id == c
+        && validPhone(request.resource.data.phone)
         && request.resource.data.name is string && request.resource.data.name.size() <= 100
         && (!('slotMinutes' in request.resource.data) || (request.resource.data.slotMinutes is int && request.resource.data.slotMinutes >= 5 && request.resource.data.slotMinutes <= 120))
         && (!('openFrom' in request.resource.data) || (request.resource.data.openFrom is string && request.resource.data.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
@@ -233,7 +236,7 @@ service cloud.firestore {
         && getAfter(slotPath(c, request.resource.data.slotId)).data.bookingId == id
         && getAfter(slotPath(c, request.resource.data.slotId)).data.uid == request.auth.uid
         && getAfter(slotPath(c, request.resource.data.slotId)).data.slotAt == request.resource.data.slotAt
-        && getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone is string;
+        && validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone);
 
       // Every change names its actor and appends one history entry, id = string(updatedAt).
       allow update: if signed()

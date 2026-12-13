@@ -15,7 +15,7 @@ const DAY=86400000;
 const future=Date.now()+3*DAY;
 const past=Date.now()-3*DAY;
 const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
-const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'01000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
 const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
 const hist=(at,uid,from,to,turn=null)=>({at,actor:uid,actorRole:'patient',from,to,turn});
 
@@ -55,7 +55,7 @@ try{
       await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
     await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
     await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
-    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'01000000001',updatedAt:1});
+    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
     // one existing booking per clinic, made through the back door
     const at=future+DAY;
     await setDoc(doc(f,'clinics/clinic-a/bookings/a1'),booking('a1','pa',at));
@@ -93,6 +93,13 @@ try{
   await ok('a past slot cannot be booked',assertFails(book(pa,'clinic-a','a7','pa',past)));
   await ok('a booking in a pending clinic is refused',assertFails(book(dp,'clinic-p','p1','dp',future+9*DAY)));
   await ok('a booking cannot name another creator',assertFails((async()=>{const f=pa;const b=writeBatch(f);const rec={...booking('a8','pb',future+10*DAY)};b.set(doc(f,'clinics/clinic-a/bookings/a8'),rec);b.set(doc(f,'clinics/clinic-a/slots/'+slotId(future+10*DAY)),{bookingId:'a8',uid:'pa',slotAt:future+10*DAY,createdAt:1});b.set(doc(f,'clinics/clinic-a/bookings/a8/private/contact'),{phone:'+201012345678',updatedAt:1});return b.commit();})()));
+
+  for(const [index,phone] of ['+201012345678','+201112345678','+201212345678','+201512345678'].entries())
+    await ok(`accepts canonical mobile ${index+1}`,assertSucceeds(book(pa,'clinic-a',`mobile-${index}`,'pa',future+(20+index)*DAY,phone)));
+  for(const [index,phone] of ['+20223456789','+201312345678','+20101234567','+2010123456789','00201012345678','+20 1012345678','+2001012345678'].entries())
+    await ok(`rejects invalid or noncanonical mobile ${index+1}`,assertFails(book(pa,'clinic-a',`invalid-mobile-${index}`,'pa',future+(30+index)*DAY,phone)));
+  await ok('clinic registration still requires a canonical Egyptian mobile',assertFails(setDoc(doc(dp,'clinics/invalid-phone'),{...clinic('invalid-phone','dp'),'phone':'+20223456789'})));
+  await ok('directory cannot publish a landline as a mobile',assertFails(setDoc(doc(admin,'clinicDirectory/invalid-phone'),{id:'invalid-phone',name:'Test',phone:'+20223456789',updatedAt:1})));
 
   // ---- 4. contact privacy ----
   await ok('receptionist reads the contact card',assertSucceeds(getDoc(doc(ra,'clinics/clinic-a/bookings/a1/private/contact'))));
@@ -144,7 +151,7 @@ try{
   // ---- 10. the public listing needs a confirmed email, the portal does not ----
   const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
   const unverified=db('dp');
-  const entry={id:'clinic-dp2',name:'عيادة د',specialty:'باطنة',address:'القاهرة',phone:'01000000002',updatedAt:1};
+  const entry={id:'clinic-dp2',name:'عيادة د',specialty:'باطنة',address:'القاهرة',phone:'+201000000002',updatedAt:1};
   await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-dp2'),entry)));
   await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('dp'),'clinicDirectory/clinic-dp2'),entry)));
   await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-dp2'),{...entry,name:'x'})));
