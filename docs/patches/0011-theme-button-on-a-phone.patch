@@ -1,0 +1,39 @@
+From 3ee29c1ae7c0d87d043dfbe1ab87cd224e30074f Mon Sep 17 00:00:00 2001
+From: Ayadati agent <agent@ayadati.local>
+Date: Mon, 14 Dec 2026 14:35:22 +0200
+Subject: [PATCH 1/2] ui: the theme button stops covering the clinic form on a
+ phone
+
+At 390 the fixed button sat inside the form column and covered part of the save
+button on the clinic profile screen. On the two clinic-profile screens it now sits
+in the flow at the top of the page below 760px, out of the content column, and
+stays fixed on wider screens where there is room beside the form.
+---
+ src/components/pilot.css | 14 ++++++++++++++
+ 1 file changed, 14 insertions(+)
+
+diff --git a/src/components/pilot.css b/src/components/pilot.css
+index 98e921e..fa0d1fe 100644
+--- a/src/components/pilot.css
++++ b/src/components/pilot.css
+@@ -65,3 +65,17 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
+ .clinic-profile-facts h2 { font-size: 1rem; margin: 0 0 8px; }
+ .clinic-profile-facts pre { direction: rtl; white-space: pre-wrap; background: rgba(0,0,0,0.03); padding: 12px; border-radius: 8px; font-size: 0.85rem; line-height: 1.8; }
+ .auth-hint { color: #6b7280; font-size: 0.8rem; margin: -4px 0 12px; }
++
++/* On a phone the fixed theme button lands inside the form column and covers the save
++   button. On the two clinic-profile screens it sits in the flow at the top instead. */
++@media (max-width: 760px) {
++  body:has(.clinic-profile) .theme-toggle,
++  body:has(.clinic-request) .theme-toggle {
++    position: static;
++    inset: auto;
++    margin: 10px 12px 0;
++    width: 40px;
++    height: 40px;
++    box-shadow: none;
++  }
++}
+-- 
+2.34.1
+

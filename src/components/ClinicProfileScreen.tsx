@@ -82,7 +82,15 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
     setSaved("");
     try {
       const result = await saveClinicProfile({ ...input, id: profile.id });
-      setSaved(result.listed ? "اتحفظ، والبطاقة العامة اتحدّثت." : "اتحفظ. البطاقة العامة هتظهر بعد تأكيد الإيميل.");
+      setSaved(
+        result.listed
+          ? "اتحفظ، والبطاقة العامة اتحدّثت."
+          : result.reason === "unverified"
+            ? "اتحفظ. البطاقة العامة هتظهر بعد تأكيد الإيميل."
+            : result.reason === "inactive"
+              ? "اتحفظ. العيادة مش مفعّلة، فالبطاقة العامة مش هتظهر."
+              : "اتحفظ، بس البطاقة العامة ما اتنشرتش. السبب: " + (result.reason || "غير معروف"),
+      );
       setProfile({ ...profile, ...input, listed: result.listed });
     } catch {
       setError("التغيير ما اتحفظش. راجع البيانات وحاول تاني.");

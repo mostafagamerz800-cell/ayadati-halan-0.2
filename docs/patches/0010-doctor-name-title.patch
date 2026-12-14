@@ -1,0 +1,582 @@
+From 0ed0ad93f4ea35bddb5af8d9f571a2126e64b6ce Mon Sep 17 00:00:00 2001
+From: Ayadati agent <agent@ayadati.local>
+Date: Mon, 14 Dec 2026 14:33:30 +0200
+Subject: [PATCH] doctor name: store the name, add the title when it is shown
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The doctor types "أحمد" and the site shows "د. أحمد". A typed title is stripped
+before anything is stored, so the prefix cannot stack and nobody types it twice.
+
+- cleanDoctorName() removes a leading د, دكتور, دكتورة, Dr, Dr., Doctor, in Arabic
+  or Latin, with or without a dot or a space, repeatedly, and returns "" when what
+  was typed was only the title. A name that merely starts with the same letter
+  (دينا) is left alone.
+- doctorDisplayName() is the only place the prefix is added: "د. " in Arabic,
+  "Dr. " in English.
+- Stored without a title: clinic signup, the owner's profile screen, the admin
+  approval path and new demo tenants. The rules refuse a stored name that starts
+  with a title, so a hand-written client cannot put one back.
+- Shown with the prefix: the profile screen and the signup form (both preview the
+  result under the field), the directory card and its preview, the clinic page
+  header, the reception desk header, the doctor portal headers, the admin approval
+  list, the WhatsApp templates through the doctor-name placeholder, and the fact sheet.
+
+Tests: 90/90 rules tests (8 new for the title), 34/34 probe suite, tsc clean.
+Browser walk at 390 and 1280: typed "Dr. Ahmed Sami" with the Arabic name, stored
+without the title, shown and fact-sheeted with one prefix. Nothing deployed, pushed
+or spent.
+---
+ firestore.rules                        |  4 ++
+ qa/pilot/probe-rules-gaps.mjs          |  2 +-
+ qa/pilot/shot-doctor-name.mjs          | 68 ++++++++++++++++++++++
+ qa/pilot/shot-profile.mjs              | 80 ++++++++++++++++++++++++++
+ qa/pilot/test-rules-v3.mjs             |  9 ++-
+ src/App.tsx                            | 27 ++++-----
+ src/components/AdminPortal.tsx         |  3 +-
+ src/components/ClinicDirectory.tsx     |  5 +-
+ src/components/ClinicProfileScreen.tsx |  4 ++
+ src/components/ClinicRequestScreen.tsx |  7 ++-
+ src/lib/clinicProfile.ts               | 25 +++++++-
+ src/lib/pilotBackend.ts                |  8 +--
+ 12 files changed, 217 insertions(+), 25 deletions(-)
+ create mode 100644 qa/pilot/shot-doctor-name.mjs
+ create mode 100644 qa/pilot/shot-profile.mjs
+
+diff --git a/firestore.rules b/firestore.rules
+index f9c7dfd..c204217 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -125,6 +125,10 @@ service cloud.firestore {
+         && d.id == c
+         && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+         && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
++        // the title is added when the name is shown, so it must not be stored
++        // matches() is a full match, so the title needs both a "followed by" case and a bare case
++        && !d.doctorName.matches('^(دكتور|دكتورة|د|Dr|dr|DR|Doctor|doctor)([.]|[[:space:]]).*')
++        && !d.doctorName.matches('^(دكتور|دكتورة|د|Dr|dr|DR|Doctor|doctor)[.]?$')
+         && d.phone is string
+         && d.status in ['pending', 'active', 'suspended']
+         && d.ownerUid is string && validId(d.ownerUid)
+diff --git a/qa/pilot/probe-rules-gaps.mjs b/qa/pilot/probe-rules-gaps.mjs
+index c751cc4..786d0ba 100644
+--- a/qa/pilot/probe-rules-gaps.mjs
++++ b/qa/pilot/probe-rules-gaps.mjs
+@@ -20,7 +20,7 @@ const verified=uid=>env.authenticatedContext(uid,{email_verified:true,firebase:{
+ const DAY=86400000;
+ const future=Date.now()+3*DAY;
+ const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
+-const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
++const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'أحمد '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+ const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
+ const hist=(at,uid,from,to,turn=null,role='patient')=>({at,actor:uid,actorRole:role,from,to,turn});
+ 
+diff --git a/qa/pilot/shot-doctor-name.mjs b/qa/pilot/shot-doctor-name.mjs
+new file mode 100644
+index 0000000..602ba19
+--- /dev/null
++++ b/qa/pilot/shot-doctor-name.mjs
+@@ -0,0 +1,68 @@
++// The doctor types a name, possibly with a title; the site must store it without one and show
++// it with exactly one "د. " in front.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++mkdirSync("/downloads/ayadati-doctor-name", { recursive: true });
++
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4176", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4176")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  for (const width of [390, 1280]) {
++    const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++    const page = await ctx.newPage();
++    await page.goto("http://127.0.0.1:4176/#/portals");
++    await page.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++    await page.getByRole("button", { name: "حساب جديد", exact: true }).click();
++    await page.locator("#auth-name").fill("تجربة الاسم");
++    await page.locator("#auth-email").fill(`doctor-name-${width}@example.invalid`);
++    await page.locator("#auth-password").fill("ShotPassword123456");
++    await page.getByRole("button", { name: "إنشاء حساب", exact: true }).click();
++    await page.locator('[data-portal="patient"]').waitFor();
++    await page.goto("http://127.0.0.1:4176/#/join");
++    await page.locator("#clinic-name").waitFor();
++
++    // the doctor types the title themselves
++    await page.locator("#clinic-doctor").fill("Dr. أحمد سامي");
++    const hint = await page.locator(".auth-hint").first().innerText();
++    console.log(`HINT-${width}:`, hint.replace(/\s+/g, " ").trim());
++    await page.evaluate(() => document.fonts.ready);
++    await page.screenshot({ path: `/downloads/ayadati-doctor-name/signup-typed-title-${width}.png` });
++
++    await page.locator("#clinic-name").fill("عيادة النيل");
++    await page.locator("#clinic-specialty").selectOption("internal-medicine");
++    await page.locator("#clinic-address").fill("١٢ شارع التحرير، الدقي");
++    await page.locator("#clinic-maps").fill("https://maps.app.goo.gl/abc123");
++    await page.locator("#clinic-phone").fill("01012345678");
++    await page.locator(".auth-submit").click();
++    await page.locator('[data-portal="doctor"]').waitFor({ timeout: 30000 });
++
++    await page.goto("http://127.0.0.1:4176/#/clinic/profile");
++    await page.locator("#profile-address").waitFor({ timeout: 20000 });
++    const stored = await page.locator("#profile-doctor").inputValue();
++    const facts = await page.locator(".clinic-profile-facts pre").innerText();
++    const doctorLine = facts.split("\n").find((line) => line.startsWith("الدكتور")) || "";
++    console.log(`STORED-${width}:`, JSON.stringify(stored));
++    console.log(`FACTS-${width}:`, doctorLine.trim());
++    await page.evaluate(() => document.fonts.ready);
++    await page.screenshot({ path: `/downloads/ayadati-doctor-name/profile-${width}.png`, fullPage: true });
++    await ctx.close();
++  }
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++}
+diff --git a/qa/pilot/shot-profile.mjs b/qa/pilot/shot-profile.mjs
+new file mode 100644
+index 0000000..b2a112e
+--- /dev/null
++++ b/qa/pilot/shot-profile.mjs
+@@ -0,0 +1,80 @@
++// Visual check for the two new screens: the clinic signup form and the owner's profile screen.
++// Booted the same way the audit flow boots: emulators:exec with the auth and firestore emulators.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const rules = readFileSync("firestore.rules", "utf8");
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++mkdirSync("/downloads/ayadati-profile-shots", { recursive: true });
++
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4175", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4175")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  for (const width of [390, 1280]) {
++  const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const page = await ctx.newPage();
++  await page.goto("http://127.0.0.1:4175/#/portals");
++  await page.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++  await page.getByRole("button", { name: "حساب جديد", exact: true }).click();
++  await page.locator("#auth-name").fill("د. تجربة الملف");
++  await page.locator("#auth-email").fill(`profile-shot-${width}@example.invalid`);
++  await page.locator("#auth-password").fill("ShotPassword123456");
++  await page.getByRole("button", { name: "إنشاء حساب", exact: true }).click();
++  await page.locator('[data-portal="patient"]').waitFor();
++  await page.goto("http://127.0.0.1:4175/#/join");
++  await page.locator("#clinic-name").waitFor();
++  await page.evaluate(() => document.fonts.ready);
++  await page.screenshot({ path: `/downloads/ayadati-profile-shots/signup-${width}-top.png` });
++
++  // fill it the way a doctor would, including the free-text specialty
++  await page.locator("#clinic-name").fill("عيادة النيل");
++  await page.locator("#clinic-doctor").fill("د. أحمد سامي");
++  await page.locator("#clinic-specialty").selectOption("other");
++  await page.locator("#clinic-specialty-custom").fill("طب رياضي");
++  await page.locator("#clinic-address").fill("١٢ شارع التحرير، الدقي، الجيزة");
++  await page.locator("#clinic-maps").fill("https://maps.app.goo.gl/abc123");
++  await page.locator("#clinic-phone").fill("01012345678");
++  await page.evaluate(() => document.fonts.ready);
++  await page.screenshot({ path: `/downloads/ayadati-profile-shots/signup-${width}-filled.png`, fullPage: true });
++
++  // the map field rejects a written address
++  await page.locator("#clinic-maps").fill("١٢ شارع التحرير");
++  await page.locator(".auth-submit").click();
++  await page.locator(".auth-alert").waitFor();
++  const alert = await page.locator(".auth-alert").innerText();
++  await page.screenshot({ path: `/downloads/ayadati-profile-shots/signup-${width}-bad-map.png` });
++  console.log("MAP-ERROR:", alert.replace(/\s+/g, " ").trim());
++
++  // finish the signup with a good link, then open the owner's profile screen
++  await page.locator("#clinic-maps").fill("https://maps.app.goo.gl/abc123");
++  await page.locator(".auth-submit").click();
++  await page.locator('[data-portal="doctor"]').waitFor({ timeout: 30000 });
++  await page.goto("http://127.0.0.1:4175/#/clinic/profile");
++  await page.locator("#profile-address").waitFor({ timeout: 20000 });
++  const address = await page.locator("#profile-address").inputValue();
++  const maps = await page.locator("#profile-maps").inputValue();
++  const facts = await page.locator(".clinic-profile-facts pre").innerText();
++  await page.evaluate(() => document.fonts.ready);
++  await page.screenshot({ path: `/downloads/ayadati-profile-shots/profile-${width}.png`, fullPage: true });
++  console.log("PROFILE-ADDRESS:", address);
++  console.log("PROFILE-MAPS:", maps);
++  console.log("FACT-SHEET:", facts.replace(/\n/g, " | "));
++  await ctx.close();
++  }
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++}
+diff --git a/qa/pilot/test-rules-v3.mjs b/qa/pilot/test-rules-v3.mjs
+index 45d8dd1..f14608c 100644
+--- a/qa/pilot/test-rules-v3.mjs
++++ b/qa/pilot/test-rules-v3.mjs
+@@ -15,7 +15,7 @@ const DAY=86400000;
+ const future=Date.now()+3*DAY;
+ const past=Date.now()-3*DAY;
+ const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
+-const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
++const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'أحمد '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+ const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
+ const hist=(at,uid,from,to,turn=null)=>({at,actor:uid,actorRole:'patient',from,to,turn});
+ 
+@@ -177,6 +177,13 @@ try{
+   await ok('a card with "other" and the own words is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:'طب رياضي'}))));
+   await ok('a card with an over long address is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({address:'x'.repeat(201)}))));
+ 
++  // ---- 13. the doctor's name is stored without a title ----
++  const withDoctor=(name)=>({...clinic('clinic-dw','dw','active'),doctorName:name});
++  for(const [label,name] of [['the Arabic title','د. أحمد'],['the Arabic word','دكتور أحمد'],['a Latin title','Dr Ahmed'],['a Latin title with a dot','Dr. Ahmed'],['the word Doctor','Doctor Ahmed'],['the title alone','د.']])
++    await ok(`a clinic name stored with ${label} is refused`,assertFails(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor(name))));
++  await ok('a plain doctor name is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('أحمد سامي'))));
++  await ok('a name that merely starts with the same letter is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('دينا سامي'))));
++
+   console.log(`\n${pass} passed, ${fails.length} failed`);
+   if(fails.length) console.log('FAILED:',fails.join(' | '));
+ } finally {
+diff --git a/src/App.tsx b/src/App.tsx
+index 6c4fb75..9ed361e 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -65,6 +65,7 @@ import { AuthScreen } from './components/AuthScreen';
+ import { DynamicCursor } from './components/DynamicCursor';
+ import { ClinicExperience } from './components/ClinicExperience';
+ import { ClinicDirectory } from './components/ClinicDirectory';
++import { cleanDoctorName, doctorDisplayName } from './lib/clinicProfile';
+ import { ClinicIllustration } from './components/ClinicIllustration';
+ import './components/clinic-polish.css';
+ import { ThemeToggle } from './components/ThemeToggle';
+@@ -116,7 +117,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
+     id: 'dr-wright',
+     slug: 'dr-wright',
+     clinicName: 'عيادة الباطنة التجريبية',
+-    doctorName: 'د. أحمد محمد (تجريبي)',
++    doctorName: 'أحمد محمد (تجريبي)',
+     specialty: 'Internal Medicine',
+     tagline: 'Excellence in Medical Care, Tailored for You.',
+     bio: 'Demo profile for interface testing only. Not a real doctor.',
+@@ -291,7 +292,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
+       id: slug || `doc-${Date.now()}`,
+       slug: slug || `doc-${Date.now()}`,
+       clinicName: `${docForm.doctorName}'s Clinic`,
+-      doctorName: docForm.doctorName,
++      doctorName: cleanDoctorName(docForm.doctorName),
+       specialty: docForm.specialty,
+       tagline: `Professional ${docForm.specialty} Care by ${docForm.doctorName}`,
+       bio: `Experienced specialist in ${docForm.specialty} committed to advanced clinical treatments and compassionate care.`,
+@@ -324,7 +325,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
+ 
+   const handleReceptionistSubmit = (e: React.FormEvent) => {
+     e.preventDefault();
+-    setSuccessMsg(`Secretary account linked to ${recForm.doctorName} successfully! Opening reception desk.`);
++    setSuccessMsg(`Secretary account linked to ${doctorDisplayName(recForm.doctorName)} successfully! Opening reception desk.`);
+     setTimeout(() => {
+       setSuccessMsg(null);
+       onRegisterReceptionist();
+@@ -644,7 +645,7 @@ const PatientPortal: React.FC<PatientPortalProps> = ({ onBackToHome, tenant, dem
+               <User size={32} className="text-white" />
+             </div>
+             <h1 className="text-2xl font-bold mb-1">Patient Portal</h1>
+-            <p className="text-[#dce3d7] text-xs font-medium">{tenant.clinicName} • {tenant.doctorName}</p>
++            <p className="text-[#dce3d7] text-xs font-medium">{tenant.clinicName} • {doctorDisplayName(tenant.doctorName)}</p>
+           </div>
+           <div className="p-8">
+             <form onSubmit={(e) => { e.preventDefault(); setIsLoggedIn(true); }} className="space-y-6">
+@@ -876,7 +877,7 @@ const ReceptionPortal: React.FC<ReceptionPortalProps> = ({ onBackToHome, tenant,
+             <Users size={22} className="text-white" />
+           </div>
+           <h2 className="font-bold text-lg">مكتب الاستقبال</h2>
+-          <p className="text-xs text-[#dce3d7]">{tenant.doctorName}</p>
++          <p className="text-xs text-[#dce3d7]">{doctorDisplayName(tenant.doctorName)}</p>
+           <span className="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold">
+             {tenant.clinicName}
+           </span>
+@@ -908,7 +909,7 @@ const ReceptionPortal: React.FC<ReceptionPortalProps> = ({ onBackToHome, tenant,
+ 
+       <header className="reception-topnav" dir="rtl">
+         <div className="reception-topnav-inner">
+-          <div className="reception-brand"><Stethoscope size={28} /><div><strong>{tenant.clinicName}</strong><small>{tenant.doctorName}</small></div></div>
++          <div className="reception-brand"><Stethoscope size={28} /><div><strong>{tenant.clinicName}</strong><small>{doctorDisplayName(tenant.doctorName)}</small></div></div>
+           <nav><button onClick={() => setCurrentView('queue')}>الطابور</button><button onClick={() => setCurrentView('payments')}>المدفوعات</button><button onClick={onBackToHome}>عودة للموقع</button></nav>
+         </div>
+       </header>
+@@ -1186,7 +1187,7 @@ export function resolveTemplateVariables(
+     .replace(/\{اسم_المريض\}|\{patient_name\}/g, patient.name)
+     .replace(/\{التاريخ\}|\{date\}/g, patient.dateLabel || '2026-11-05')
+     .replace(/\{الساعة\}|\{time\}/g, patient.time)
+-    .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorName)
++    .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorDisplayName(doctorName))
+     .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة')
+     .replace(/\{رابط_الخريطة\}|\{maps_link\}/g, map);
+ }
+@@ -1212,7 +1213,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+     SEEDED_TODAY_APPOINTMENTS.map(a => a.id)
+   );
+   const [alertMessage, setAlertMessage] = useState<string>(
+-    `تذكير بموعد الكشف اليوم في العيادة مع ${tenant.doctorName}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`
++    `تذكير بموعد الكشف اليوم في العيادة مع ${doctorDisplayName(tenant.doctorName)}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`
+   );
+ 
+   // Editable 3 Templates + Reminder Time Setting persisted in localStorage
+@@ -1603,14 +1604,14 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+                 <span className="font-semibold text-[#214f45]">قوالب جاهزة:</span>
+                 <button
+                   type="button"
+-                  onClick={() => setAlertMessage(`تذكير بموعد الكشف اليوم في العيادة مع ${tenant.doctorName}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`)}
++                  onClick={() => setAlertMessage(`تذكير بموعد الكشف اليوم في العيادة مع ${doctorDisplayName(tenant.doctorName)}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`)}
+                   className="text-[11px] px-2.5 py-1 bg-[#f8f6f0] hover:bg-[#dce3d7] text-[#536b60] border border-[#dce3d7] rounded-lg font-medium transition-all"
+                 >
+                   تذكير بالموعد
+                 </button>
+                 <button
+                   type="button"
+-                  onClick={() => setAlertMessage(`نرجو تأكيد حضوركم لموعد الكشف اليوم في عيادة ${tenant.doctorName}. في حال رغبتكم بتعديل الموعد يرجى الرد على هذه الرسالة.`)}
++                  onClick={() => setAlertMessage(`نرجو تأكيد حضوركم لموعد الكشف اليوم في عيادة ${doctorDisplayName(tenant.doctorName)}. في حال رغبتكم بتعديل الموعد يرجى الرد على هذه الرسالة.`)}
+                   className="text-[11px] px-2.5 py-1 bg-[#f8f6f0] hover:bg-[#dce3d7] text-[#536b60] border border-[#dce3d7] rounded-lg font-medium transition-all"
+                 >
+                   تأكيد الحضور
+@@ -2023,7 +2024,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
+             <div className="w-16 h-16 rounded-2xl bg-[#f8f6f0] text-[#214f45] flex items-center justify-center mx-auto mb-3 shadow-sm border border-[#dce3d7]">
+               <Stethoscope size={36} />
+             </div>
+-            <h1 className="text-xl font-bold text-[#173b36]">Doctor Portal — {tenant.doctorName}</h1>
++            <h1 className="text-xl font-bold text-[#173b36]">Doctor Portal — {doctorDisplayName(tenant.doctorName)}</h1>
+             <p className="text-xs text-[#214f45] font-semibold mt-1">{tenant.specialty} • {tenant.clinicName}</p>
+           </div>
+           <form onSubmit={handleDoctorLogin} className="space-y-4">
+@@ -2074,7 +2075,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
+               <Stethoscope size={28} />
+             </div>
+             <div>
+-              <h1 className="text-xl font-bold text-[#173b36]">{tenant.doctorName}</h1>
++              <h1 className="text-xl font-bold text-[#173b36]">{doctorDisplayName(tenant.doctorName)}</h1>
+               <p className="text-xs text-[#536b60]">{tenant.specialty} • {tenant.clinicName}</p>
+               <div className="flex items-center gap-2 mt-1">
+                 <span className="px-2 py-0.5 rounded-full bg-[#f8f6f0] text-[#536b60] border border-[#dce3d7] text-[10px] font-bold flex items-center gap-1">
+@@ -3092,7 +3093,7 @@ export default function App() {
+       {/* Portal Routing */}
+       {activePortal === 'landing' && (
+         <ClinicExperience
+-          tenantLabel={activeTenant.doctorName}
++          tenantLabel={doctorDisplayName(activeTenant.doctorName)}
+           tenantId={activeTenant.id}
+           lang={uiLang}
+           onToggleLanguage={toggleUiLanguage}
+diff --git a/src/components/AdminPortal.tsx b/src/components/AdminPortal.tsx
+index ec8010d..b8b380e 100644
+--- a/src/components/AdminPortal.tsx
++++ b/src/components/AdminPortal.tsx
+@@ -1,6 +1,7 @@
+ import { useEffect, useState } from "react";
+ import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
+ import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
++import { doctorDisplayName } from "../lib/clinicProfile";
+ import { ThemeToggle } from "./ThemeToggle";
+ import "./secure-portals.css";
+ import "./admin.css";
+@@ -100,7 +101,7 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
+                 <div className="admin-row-main">
+                   <h3><Stethoscope size={17} /> {clinic.name || clinic.id}</h3>
+                   <small>
+-                    {clinic.doctorName} · <bdi dir="ltr">{clinic.phone}</bdi>
++                    {doctorDisplayName(clinic.doctorName)} · <bdi dir="ltr">{clinic.phone}</bdi>
+                   </small>
+                   <small className="admin-muted">المعرّف: <bdi dir="ltr">{clinic.id}</bdi></small>
+                 </div>
+diff --git a/src/components/ClinicDirectory.tsx b/src/components/ClinicDirectory.tsx
+index fa25417..7d44fef 100644
+--- a/src/components/ClinicDirectory.tsx
++++ b/src/components/ClinicDirectory.tsx
+@@ -10,6 +10,7 @@ import {
+ } from "lucide-react";
+ import type { Tenant } from "../App";
+ import { getClinicConfig, type Language } from "../lib/clinic.config";
++import { doctorDisplayName } from "../lib/clinicProfile";
+ import { AccessibleDialog } from "./AccessibleDialog";
+ import { BookingStepper } from "./BookingStepper";
+ 
+@@ -78,7 +79,7 @@ export function ClinicDirectory({
+                   <Stethoscope />
+                 </span>
+                 <h2 style={{ fontSize: "1.2rem" }}>
+-                  <bdi>{tenant.doctorName}</bdi>
++                  <bdi>{doctorDisplayName(tenant.doctorName, lang)}</bdi>
+                 </h2>
+                 <p>
+                   <bdi>{tenant.specialty}</bdi>
+@@ -127,7 +128,7 @@ export function ClinicDirectory({
+           onClose={() => setPreview(null)}
+         >
+           <p className="field-hint">
+-            <bdi>{preview.doctorName}</bdi> ·{" "}
++            <bdi>{doctorDisplayName(preview.doctorName, lang)}</bdi> ·{" "}
+             {translate(lang, "text_65a94475b0")}
+           </p>
+           {preview.address && <p className="field-hint"><bdi>{preview.address}</bdi></p>}
+diff --git a/src/components/ClinicProfileScreen.tsx b/src/components/ClinicProfileScreen.tsx
+index 6e0d536..18c4c30 100644
+--- a/src/components/ClinicProfileScreen.tsx
++++ b/src/components/ClinicProfileScreen.tsx
+@@ -6,6 +6,7 @@ import {
+   SPECIALTY_CUSTOM_MAX,
+   clinicFactSheet,
+   clinicProfileError,
++  doctorDisplayName,
+   normalizeMapsUrl,
+   specialtyLabel,
+ } from "../lib/clinicProfile";
+@@ -127,6 +128,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
+         <div className="auth-input-wrap">
+           <input id="profile-doctor" maxLength={100} value={doctorName} onChange={(e) => setDoctorName(e.target.value)} />
+         </div>
++        <p className="auth-hint">
++          اكتب الاسم بس من غير لقب. هيتعرض كـ «{doctorDisplayName(doctorName) || "د. اسم الدكتور"}».
++        </p>
+         <label htmlFor="profile-specialty">التخصص</label>
+         <div className="auth-input-wrap">
+           <select id="profile-specialty" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
+diff --git a/src/components/ClinicRequestScreen.tsx b/src/components/ClinicRequestScreen.tsx
+index 2e528f4..4190afb 100644
+--- a/src/components/ClinicRequestScreen.tsx
++++ b/src/components/ClinicRequestScreen.tsx
+@@ -9,6 +9,7 @@ import {
+   OTHER_SPECIALTY,
+   SPECIALTY_CUSTOM_MAX,
+   clinicProfileError,
++  doctorDisplayName,
+   normalizeMapsUrl,
+ } from "../lib/clinicProfile";
+ import "./clinic-polish.css";
+@@ -151,9 +152,13 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
+                 maxLength={100}
+                 value={doctorName}
+                 onChange={(event) => setDoctorName(event.target.value)}
+-                placeholder="د. أحمد سامي"
++                placeholder="أحمد سامي"
+               />
+             </div>
++            <p className="auth-hint">
++              الاسم بس من غير لقب. الموقع بيضيف «د.» لوحده، وهيتعرض كـ «
++              {doctorDisplayName(doctorName) || "د. أحمد سامي"}».
++            </p>
+             <label htmlFor="clinic-specialty">التخصص</label>
+             <div className="auth-input-wrap">
+               <select
+diff --git a/src/lib/clinicProfile.ts b/src/lib/clinicProfile.ts
+index 8fd28ee..8004518 100644
+--- a/src/lib/clinicProfile.ts
++++ b/src/lib/clinicProfile.ts
+@@ -80,6 +80,27 @@ export function normalizeMapsUrl(raw: string): string | null {
+   return path.startsWith("/maps") ? url.toString() : null;
+ }
+ 
++// A doctor types their name, not their title. Any leading title is stripped before the name is
++// stored, so the "د." the site adds at display time can never stack.
++const DOCTOR_TITLE = /^\s*(?:دكتور|دكتورة|د|dr|doctor)(?=[\s.]|$)\s*\.?\s*/i;
++
++export function cleanDoctorName(raw: string): string {
++  let out = (raw || "").trim();
++  for (let i = 0; i < 4; i++) {
++    const next = out.replace(DOCTOR_TITLE, "").trim();
++    if (next === out) break;
++    out = next;
++  }
++  return out.replace(/\s+/g, " ").trim();
++}
++
++/** What people see: the prefix is added here and nowhere else. */
++export function doctorDisplayName(name: string, lang: Language2 = "ar"): string {
++  const clean = cleanDoctorName(name);
++  if (!clean) return "";
++  return lang === "ar" ? `د. ${clean}` : `Dr. ${clean}`;
++}
++
+ export type ClinicProfileInput = {
+   name: string;
+   doctorName: string;
+@@ -96,7 +117,7 @@ export type ClinicProfileInput = {
+ /** The one-line reason a profile cannot be saved, in Arabic, or "" when it is fine. */
+ export function clinicProfileError(input: ClinicProfileInput): string {
+   if (!input.name.trim()) return "اكتب اسم العيادة.";
+-  if (!input.doctorName.trim()) return "اكتب اسم الدكتور.";
++  if (!cleanDoctorName(input.doctorName)) return "اكتب اسم الدكتور.";
+   if (!input.specialtyId) return "اختار التخصص من القايمة.";
+   if (input.specialtyId === OTHER_SPECIALTY && !input.specialtyCustom.trim())
+     return "اكتب التخصص بتاعك في الخانة.";
+@@ -119,7 +140,7 @@ export function clinicFactSheet(input: ClinicProfileInput, lang: Language2 = "ar
+     if (value && value.trim()) lines.push(`${label}: ${value.trim()}`);
+   };
+   push(lang === "ar" ? "العيادة" : "Clinic", input.name);
+-  push(lang === "ar" ? "الدكتور" : "Doctor", input.doctorName);
++  push(lang === "ar" ? "الدكتور" : "Doctor", doctorDisplayName(input.doctorName, lang));
+   push(lang === "ar" ? "التخصص" : "Specialty", specialtyLabel(input.specialtyId, input.specialtyCustom, lang));
+   push(lang === "ar" ? "العنوان" : "Address", input.address);
+   const maps = normalizeMapsUrl(input.mapsUrl);
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index 6e34ef1..ed828f3 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -3,7 +3,7 @@ import {onAuthStateChanged} from 'firebase/auth';
+ import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+ import {auth,db} from './firebase';
+ import type {MvpBooking} from './devSync';
+-import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
++import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
+ export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
+ export const DEFAULT_CLINIC = 'pilot-clinic-1';
+ const REQUEST_KEY = 'ayadati.clinicRequest';
+@@ -222,7 +222,7 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
+   const batch=writeBatch(db);
+   const maps=normalizeMapsUrl(mapsUrl)||'';
+   const custom=specialtyId==='other'?specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
+-  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
++  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:cleanDoctorName(clinic.doctorName),phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
+   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
+   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
+   batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+@@ -255,7 +255,7 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
+  const now=Date.now();
+  const batch=writeBatch(db);
+  batch.set(doc(db,`clinics/${id}`),{
+-  id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
++  id,name:input.name.trim().slice(0,100),doctorName:cleanDoctorName(input.doctorName).slice(0,100),
+   phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
+   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
+   address:input.address.trim().slice(0,ADDRESS_MAX),
+@@ -315,7 +315,7 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
+   if(String(c.ownerUid||'')!==user.uid)throw Error('Not your clinic');
+   const now=Date.now();
+   const name=input.name.trim().slice(0,100);
+-  const doctorName=input.doctorName.trim().slice(0,100);
++  const doctorName=cleanDoctorName(input.doctorName).slice(0,100);
+   const address=input.address.trim().slice(0,ADDRESS_MAX);
+   const specialtyCustom=input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
+   const batch=writeBatch(db);
+-- 
+2.34.1
+

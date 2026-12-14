@@ -1,0 +1,58 @@
+From 1e7e7c4c1f5e053651791855837082511275715e Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:09:32 +0200
+Subject: [PATCH] Chat: open the newest conversation on return, and the
+ end-to-end chat test
+
+---
+ qa/pilot/test-chat.mjs            | 6 +++++-
+ src/components/MessagesScreen.tsx | 9 +++++++++
+ 2 files changed, 14 insertions(+), 1 deletion(-)
+
+diff --git a/qa/pilot/test-chat.mjs b/qa/pilot/test-chat.mjs
+index fbfbf11..7cc479e 100644
+--- a/qa/pilot/test-chat.mjs
++++ b/qa/pilot/test-chat.mjs
+@@ -56,7 +56,8 @@ const signIn = async (page, email, password, clinicParam = "") => {
+   await page.locator("#auth-email").fill(email);
+   await page.locator("#auth-password").fill(password);
+   await page.locator(".auth-submit").click();
+-  await page.locator("[data-portal]").first().waitFor({ timeout: 30000 });
++  // The account lands on whichever portal its role allows; the screens we test are at #/messages.
++  await page.waitForTimeout(3000);
+ };
+ 
+ try {
+@@ -98,6 +99,9 @@ try {
+   spage.on("pageerror", (e) => console.log("PAGEERROR-staff:", e.message));
+   await signIn(spage, "chat-nile@example.invalid", "ChatPass123456", "?clinic=clinic-nile");
+   await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/messages");
++  await spage.waitForTimeout(3500);
++  console.log("STAFF-PAGE:", (await spage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 320));
++  await spage.screenshot({ path: "/downloads/ayadati-chat/debug-staff.png", fullPage: true });
+   await spage.locator(".messages-row").first().waitFor({ timeout: 20000 });
+   const staffRows = await spage.locator(".messages-row").count();
+   await spage.locator(".messages-row").first().click();
+diff --git a/src/components/MessagesScreen.tsx b/src/components/MessagesScreen.tsx
+index 071dbd3..1983c11 100644
+--- a/src/components/MessagesScreen.tsx
++++ b/src/components/MessagesScreen.tsx
+@@ -63,6 +63,15 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
+       .catch(() => setClinics([]));
+   }, [staff]);
+ 
++  // Coming back to the screen (or reloading it) opens the newest conversation instead of
++  // leaving an empty pane that looks like the messages were lost.
++  useEffect(() => {
++    if (staff) return;
++    if (!threads || threads.length === 0 || openClinic) return;
++    setOpenClinic(threads[0].clinicId);
++    setOpenPatient(threads[0].patientUid);
++  }, [staff, threads, openClinic]);
++
+   const activeClinic = staff ? clinicId : openClinic;
+   const activePatient = staff ? openPatient : myUid;
+ 
+-- 
+2.34.1
+

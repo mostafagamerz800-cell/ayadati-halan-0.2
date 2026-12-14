@@ -1,0 +1,264 @@
+From b9f942d83cd67534b0ff9d42efa717b1467c37a9 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:39:51 +0200
+Subject: [PATCH] Patient sees every booking across clinics; a signed-out
+ clinic page shows the sign-in prompt, not a spinner
+
+---
+ qa/pilot/test-merged-bookings.mjs  | 101 +++++++++++++++++++++++++++++
+ src/components/PilotApp.tsx        |  21 +++++-
+ src/components/PublicDirectory.tsx |  41 +++++++-----
+ src/lib/pilotBackend.ts            |  10 ++-
+ 4 files changed, 153 insertions(+), 20 deletions(-)
+ create mode 100644 qa/pilot/test-merged-bookings.mjs
+
+diff --git a/qa/pilot/test-merged-bookings.mjs b/qa/pilot/test-merged-bookings.mjs
+new file mode 100644
+index 0000000..bbaad1c
+--- /dev/null
++++ b/qa/pilot/test-merged-bookings.mjs
+@@ -0,0 +1,101 @@
++// Two checks: a patient's bookings from two clinics in one list, and a signed-out visitor on a
++// clinic page seeing the sign-in prompt with nothing pending above it.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc } from "firebase/firestore";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++
++async function createUser(email, password) {
++  const res = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ email, password, returnSecureToken: true }),
++  });
++  const body = await res.json();
++  if (!body.localId) throw Error("signup failed " + JSON.stringify(body).slice(0, 140));
++  return body.localId;
++}
++
++const P = await createUser("merge-patient@example.invalid", "MergePass123456");
++await env.withSecurityRulesDisabled(async (c) => {
++  const f = c.firestore();
++  const clinic = (id, name, from, to) => ({
++    id, name, doctorName: "أحمد سامي", phone: "+201000000001", status: "active", ownerUid: "doc-" + id,
++    createdAt: 1, updatedAt: 1, slotMinutes: 20, openFrom: from, openTo: to,
++    address: "الدقي", mapsUrl: "", specialtyId: "internal-medicine", specialtyCustom: "",
++  });
++  await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", "09:00", "17:00"));
++  await setDoc(doc(f, "clinics/clinic-other"), clinic("clinic-other", "عيادة الحركة", "16:00", "21:00"));
++  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "الدقي", mapsUrl: "", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
++  await setDoc(doc(f, "clinicDirectory/clinic-other"), { id: "clinic-other", name: "عيادة الحركة", specialtyId: "internal-medicine", specialtyCustom: "", address: "المعادي", mapsUrl: "", openFrom: "16:00", openTo: "21:00", slotMinutes: 20, updatedAt: 1 });
++  await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
++  const booking = (id, clinicId, name, turn, status) => ({
++    id, name, type: "new", date: "", note: "", status, turn,
++    createdBy: P, createdAt: Date.now(), updatedAt: Date.now(), lastActor: P,
++    slotId: "2026-12-15T09:00", slotAt: Date.parse("2026-12-15T09:00:00"), clinicId,
++  });
++  await setDoc(doc(f, "clinics/clinic-nile/bookings/b-nile"), booking("b-nile", "clinic-nile", "منى عبد الرحمن", 1, "confirmed"));
++  await setDoc(doc(f, "clinics/clinic-other/bookings/b-other"), booking("b-other", "clinic-other", "منى عبد الرحمن", 4, "confirmed"));
++});
++mkdirSync("/downloads/ayadati-merged", { recursive: true });
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4182", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4182")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  // --- signed out on a clinic page ---
++  const actx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const apage = await actx.newPage();
++  apage.on("pageerror", (e) => console.log("PAGEERROR-anon:", e.message));
++  await apage.goto("http://127.0.0.1:4182/#/directory/clinic-nile");
++  await apage.locator(".directory-booking").waitFor({ timeout: 20000 });
++  await apage.waitForTimeout(2000);
++  const anonText = (await apage.locator(".directory-booking").innerText()).replace(/\s+/g, " ");
++  console.log("ANON-PANEL:", anonText.slice(0, 140));
++  console.log("ANON-PENDING:", /بنجيب المواعيد|Loading available times/.test(anonText));
++  await apage.evaluate(() => document.fonts.ready);
++  await apage.screenshot({ path: "/downloads/ayadati-merged/anon-clinic-390.png", fullPage: true });
++
++  // --- the patient's merged list ---
++  const pctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const ppage = await pctx.newPage();
++  ppage.on("pageerror", (e) => console.log("PAGEERROR-patient:", e.message));
++  await ppage.goto("http://127.0.0.1:4182/#/portals");
++  await ppage.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++  await ppage.locator("#auth-email").fill("merge-patient@example.invalid");
++  await ppage.locator("#auth-password").fill("MergePass123456");
++  await ppage.locator(".auth-submit").click();
++  await ppage.locator('[data-portal="patient"]').waitFor({ timeout: 30000 });
++  await ppage.waitForTimeout(3500);
++  const body = (await ppage.locator("body").innerText()).replace(/\s+/g, " ");
++  console.log("PORTAL-TEXT:", body.slice(0, 320));
++  console.log("HAS-TURN-1:", body.includes("1"), "HAS-TURN-4:", body.includes("4"));
++  await ppage.evaluate(() => document.fonts.ready);
++  await ppage.screenshot({ path: "/downloads/ayadati-merged/patient-portal-390.png", fullPage: true });
++
++  await actx.close();
++  await pctx.close();
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++  await env.cleanup();
++}
+diff --git a/src/components/PilotApp.tsx b/src/components/PilotApp.tsx
+index 1b2157e..464c5b0 100644
+--- a/src/components/PilotApp.tsx
++++ b/src/components/PilotApp.tsx
+@@ -6,7 +6,8 @@ import { PilotNotice } from "./PilotNotice";
+ import { BillingPage } from "./BillingPage";
+ import { ClinicRequestScreen } from "./ClinicRequestScreen";
+ import { ClinicProfileScreen } from "./ClinicProfileScreen";
+-import { pilotClinicId } from "../lib/pilotBackend";
++import { pilotClinicId, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
++import type { MvpBooking } from "../lib/devSync";
+ import { PublicDirectory } from "./PublicDirectory";
+ import { MessagesScreen } from "./MessagesScreen";
+ import { NoticesScreen } from "./NoticesScreen";
+@@ -62,6 +63,16 @@ export function PilotApp() {
+       alive = false;
+     };
+   }, [firebaseUser?.uid]);
++  // A patient's own bookings from every clinic they have booked at, merged with the clinic
++  // this session resolved. The rules return only bookings this account created.
++  const [crossClinicRows, setCrossClinicRows] = useState<MvpBooking[]>([]);
++  useEffect(() => {
++    if (!firebaseUser) {
++      setCrossClinicRows([]);
++      return;
++    }
++    return watchMyBookingsAcrossClinics(setCrossClinicRows);
++  }, [firebaseUser?.uid]);
+   useEffect(() => pilotSubscribe(() => refresh((n) => n + 1)), []);
+   useEffect(() => {
+     const changed = () => {
+@@ -358,7 +369,13 @@ export function PilotApp() {
+         />
+       </>
+     );
+-  const rows = pilotBookings().sort((a, b) => b.createdAt - a.createdAt);
++  const rows = (() => {
++    const base = pilotBookings();
++    if (role !== "patient") return [...base].sort((a, b) => b.createdAt - a.createdAt);
++    const byId = new Map(base.map((booking) => [booking.id, booking] as const));
++    crossClinicRows.forEach((booking) => byId.set(booking.id, booking));
++    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
++  })();
+   const common = {
+     name: currentUser.name,
+     rows,
+diff --git a/src/components/PublicDirectory.tsx b/src/components/PublicDirectory.tsx
+index 718fd26..7abe951 100644
+--- a/src/components/PublicDirectory.tsx
++++ b/src/components/PublicDirectory.tsx
+@@ -95,8 +95,14 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+     if (!open) return;
+     setBooked(null);
+     setBookingError("");
++    // Listing a clinic's times needs a signed-in account. A visitor with none gets the
++    // sign-in prompt instead, not a spinner that never settles.
++    if (!uid) {
++      setSlots(null);
++      return;
++    }
+     loadSlots(open.id, day);
+-  }, [open?.id, day, loadSlots]);
++  }, [open?.id, day, loadSlots, uid]);
+ 
+   const submitBooking = async () => {
+     if (!open) return;
+@@ -222,6 +228,22 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+               ) : (
+                 <div className="directory-booking">
+                   <h2>{ar ? "احجز في العيادة دي" : "Book at this clinic"}</h2>
++                  {!uid && (
++                    <div className="directory-empty">
++                      <p>
++                        {ar
++                          ? "الحجز محتاج حساب. سجّل دخولك أو اعمل حساب في بوابة المريض، وبعدين ارجع للعيادة دي واختار ميعادك."
++                          : "Booking needs an account. Sign in or create one in the patient portal, then come back to this clinic and pick a time."}
++                      </p>
++                      <div className="directory-actions">
++                        <button className="clinic-button primary" onClick={() => { window.location.hash = "#/portals"; }}>
++                          {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
++                        </button>
++                      </div>
++                    </div>
++                  )}
++                  {uid && (
++                    <>
+                   <label className="directory-filter" htmlFor="booking-day">
+                     <span>{ar ? "اليوم" : "Day"}</span>
+                     <input id="booking-day" type="date" min={todayKey} value={day} onChange={(event) => setDay(event.target.value)} />
+@@ -275,22 +297,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+                       {bookingBusy ? (ar ? "بيتحفظ..." : "Saving...") : ar ? "أكد الحجز" : "Confirm the booking"}
+                     </button>
+                   </div>
+-                  {!uid && (
+-                    <p className="directory-note">
+-                      {ar
+-                        ? "الحجز محتاج حساب. لو معندكش حساب، بوابة المريض بتعملك واحد في دقيقة. "
+-                        : "Booking needs an account. If you do not have one, the patient portal makes one in a minute. "}
+-                      <button
+-                        className="text-link"
+-                        onClick={() => {
+-                          if (open)
+-                            saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id });
+-                          window.location.hash = "#/portals";
+-                        }}
+-                      >
+-                        {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
+-                      </button>
+-                    </p>
++                    </>
+                   )}
+                 </div>
+               )}
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index ddfd965..170a613 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -1,6 +1,6 @@
+ import {normalizeEgyptianMobile} from './egyptianMobile';
+ import {onAuthStateChanged} from 'firebase/auth';
+-import {collection,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
++import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+ import {auth,db} from './firebase';
+ import type {MvpBooking} from './devSync';
+ import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
+@@ -41,6 +41,14 @@ export const pilotError=()=>error;
+ export const pilotReady=()=>ready;
+ export const pilotPendingWrites=()=>pendingWrites;
+ export const pilotSubscribe=(f:()=>void)=>{listeners.add(f);return ()=>{listeners.delete(f);}};
++// Every booking this patient made, at any clinic. The rules allow this one collection-group
++// read only for bookings the caller created.
++export function watchMyBookingsAcrossClinics(onRows:(rows:MvpBooking[])=>void):()=>void{
++ const user=auth.currentUser; if(!user) return ()=>{};
++ return onSnapshot(query(collectionGroup(db,'bookings'),where('createdBy','==',user.uid)),snap=>{
++  onRows(snap.docs.map(d=>d.data() as MvpBooking));
++ },()=>onRows([]));
++}
+ export const ownPilotBooking=()=>cache.filter(x=>x.createdBy===auth.currentUser?.uid).sort((a,b)=>b.createdAt-a.createdAt)[0]||null;
+ export const pilotLastId=()=>ownPilotBooking()?.id||null;
+ export async function loadPilotRole(uid:string){
+-- 
+2.34.1
+

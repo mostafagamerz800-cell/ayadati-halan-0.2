@@ -1,0 +1,247 @@
+From bfb7490cc8f5f23485441cc5208b3be91cc8b90d Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:36:41 +0200
+Subject: [PATCH] Notices verified end to end: published, shown on the clinic
+ page and at the top of the thread
+
+14 rule probes pass, including the one that matters most for the live site: a clinic owner can
+save its public directory card without a phone field, and cannot smuggle a phone back into it.
+---
+ qa/pilot/probe-notice-rules.mjs   |  80 ++++++++++++++++++++
+ qa/pilot/test-notices.mjs         | 118 ++++++++++++++++++++++++++++++
+ src/components/MessagesScreen.tsx |   7 ++
+ 3 files changed, 205 insertions(+)
+ create mode 100644 qa/pilot/probe-notice-rules.mjs
+ create mode 100644 qa/pilot/test-notices.mjs
+
+diff --git a/qa/pilot/probe-notice-rules.mjs b/qa/pilot/probe-notice-rules.mjs
+new file mode 100644
+index 0000000..1d3aff2
+--- /dev/null
++++ b/qa/pilot/probe-notice-rules.mjs
+@@ -0,0 +1,80 @@
++// Notices, and the public directory card a clinic saves without a phone.
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc, getDoc, getDocs, collection, deleteDoc } from "firebase/firestore";
++import { readFileSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++
++const OWNER = "owner-nile";
++const DOC = "doctor-nile";
++const PATIENT = "patient-n";
++const STRANGER = "someone-else";
++
++await env.withSecurityRulesDisabled(async (c) => {
++  const f = c.firestore();
++  await setDoc(doc(f, "clinics/clinic-nile"), {
++    id: "clinic-nile", name: "عيادة النيل", doctorName: "أحمد سامي", phone: "+201000000001",
++    status: "active", ownerUid: OWNER, createdAt: 1, updatedAt: 1,
++    slotMinutes: 20, openFrom: "09:00", openTo: "17:00",
++  });
++  await setDoc(doc(f, "clinics/clinic-nile/members/" + DOC), { role: "doctor", createdAt: 1 });
++  await setDoc(doc(f, "clinicDirectory/clinic-nile"), {
++    id: "clinic-nile", name: "عيادة النيل", address: "الدقي", mapsUrl: "",
++    openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1,
++  });
++});
++
++// a verified owner, the way a real clinic account is
++const owner = env.authenticatedContext(OWNER, { email_verified: true }).firestore();
++const doctor = env.authenticatedContext(DOC, { email_verified: true }).firestore();
++const patient = env.authenticatedContext(PATIENT, { email_verified: true }).firestore();
++const stranger = env.authenticatedContext(STRANGER, { email_verified: true }).firestore();
++const anon = env.unauthenticatedContext().firestore();
++
++const results = [];
++const check = async (label, fn, shouldPass) => {
++  try {
++    await fn();
++    results.push(`${shouldPass ? "ok  " : "FAIL"} ${label}${shouldPass ? "" : " (should have been refused)"}`);
++  } catch (e) {
++    results.push(`${shouldPass ? "FAIL" : "ok  "} ${label}${shouldPass ? " :: " + String(e).slice(0, 110) : ""}`);
++  }
++};
++
++const notice = (id, extra = {}) => ({
++  id, clinicId: "clinic-nile", kind: "closure", title: "العيادة مقفولة بكرة",
++  body: "بنفتح تاني الخميس ٩ الصبح.", active: true, createdAt: 1000, updatedAt: 1000, createdBy: DOC,
++  ...extra,
++});
++
++// 1. the directory card a clinic saves no longer needs a phone field
++await check("owner saves the public card without a phone", () => setDoc(doc(owner, "clinicDirectory/clinic-nile"), {
++  id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "",
++  address: "الدقي", mapsUrl: "", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 2,
++}), true);
++await check("owner cannot smuggle a phone back in", () => setDoc(doc(owner, "clinicDirectory/clinic-nile"), {
++  id: "clinic-nile", name: "عيادة النيل", phone: "+201000000001", specialtyId: "internal-medicine", specialtyCustom: "",
++  address: "الدقي", mapsUrl: "", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 3,
++}), false);
++
++// 2. notices
++await check("doctor publishes a notice", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n1"), notice("n1")), true);
++await check("a stranger cannot publish a notice", () => setDoc(doc(stranger, "clinicDirectory/clinic-nile/notices/n2"), notice("n2", { createdBy: STRANGER })), false);
++await check("a patient cannot publish a notice", () => setDoc(doc(patient, "clinicDirectory/clinic-nile/notices/n3"), notice("n3", { createdBy: PATIENT })), false);
++await check("a signed-out visitor reads the notices", () => getDocs(collection(anon, "clinicDirectory/clinic-nile/notices")), true);
++await check("a patient reads the notices", () => getDocs(collection(patient, "clinicDirectory/clinic-nile/notices")), true);
++await check("an empty title is refused", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n4"), notice("n4", { title: "" })), false);
++await check("a 700-character body is refused", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n5"), notice("n5", { body: "ا".repeat(700) })), false);
++await check("an unknown kind is refused", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n6"), notice("n6", { kind: "advert" })), false);
++await check("a notice for another clinic is refused", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n7"), notice("n7", { clinicId: "clinic-other" })), false);
++await check("doctor pauses a notice", () => setDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n1"), { active: false, updatedAt: 2000 }, { merge: true }), true);
++await check("a stranger cannot pause a notice", () => setDoc(doc(stranger, "clinicDirectory/clinic-nile/notices/n1"), { active: true, updatedAt: 3000 }, { merge: true }), false);
++await check("doctor deletes a notice", () => deleteDoc(doc(doctor, "clinicDirectory/clinic-nile/notices/n1")), true);
++
++console.log(results.join("\n"));
++console.log(`SUMMARY: ${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
++await env.cleanup();
+diff --git a/qa/pilot/test-notices.mjs b/qa/pilot/test-notices.mjs
+new file mode 100644
+index 0000000..3f3be70
+--- /dev/null
++++ b/qa/pilot/test-notices.mjs
+@@ -0,0 +1,118 @@
++// Notices end to end: the clinic publishes, the clinic page shows it, the thread shows it,
++// and a clinic can still save its public card without a phone.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc } from "firebase/firestore";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++
++async function createUser(email, password) {
++  const res = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ email, password, returnSecureToken: true }),
++  });
++  const body = await res.json();
++  if (!body.localId) throw Error("signup failed " + JSON.stringify(body).slice(0, 140));
++  return body.localId;
++}
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4181", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++mkdirSync("/downloads/ayadati-notices", { recursive: true });
++
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4181")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  const DOC = await createUser("notice-doc@example.invalid", "NoticePass123456");
++  const P = await createUser("notice-patient@example.invalid", "NoticePass123456");
++  await env.withSecurityRulesDisabled(async (c) => {
++    const f = c.firestore();
++    await setDoc(doc(f, "clinics/clinic-nile"), {
++      id: "clinic-nile", name: "عيادة النيل", doctorName: "أحمد سامي", phone: "+201000000001",
++      status: "active", ownerUid: DOC, createdAt: 1, updatedAt: 1,
++      slotMinutes: 20, openFrom: "09:00", openTo: "17:00",
++      address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1",
++      specialtyId: "internal-medicine", specialtyCustom: "",
++    });
++    await setDoc(doc(f, "clinicDirectory/clinic-nile"), {
++      id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "",
++      address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1",
++      openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1,
++    });
++    await setDoc(doc(f, "clinics/clinic-nile/members/" + DOC), { role: "doctor", createdAt: 1 });
++    await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
++  });
++
++  const signIn = async (page, email, password, clinicParam = "") => {
++    await page.goto(`http://127.0.0.1:4181/${clinicParam}#/portals`);
++    await page.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++    await page.locator("#auth-email").fill(email);
++    await page.locator("#auth-password").fill(password);
++    await page.locator(".auth-submit").click();
++    await page.waitForTimeout(3000);
++  };
++
++  // --- the clinic publishes a notice ---
++  const ctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const page = await ctx.newPage();
++  page.on("pageerror", (e) => console.log("PAGEERROR:", e.message));
++  page.on("console", (m) => { if (m.type() === "error") console.log("CONSOLE:", m.text().slice(0, 200)); });
++  await signIn(page, "notice-doc@example.invalid", "NoticePass123456", "?clinic=clinic-nile");
++  await page.goto("http://127.0.0.1:4181/?clinic=clinic-nile#/notices");
++  await page.locator("#notice-title").waitFor({ timeout: 20000 });
++  await page.locator("#notice-kind").selectOption("closure");
++  await page.locator("#notice-title").fill("العيادة مقفولة بكرة");
++  await page.locator("#notice-body").fill("بنفتح تاني الخميس ٩ الصبح.");
++  await page.getByRole("button", { name: "انشر الإعلان", exact: true }).click();
++  await page.locator(".notice-row").first().waitFor({ timeout: 20000 });
++  console.log("PUBLISHED:", (await page.locator(".notice-row").first().innerText()).replace(/\s+/g, " ").slice(0, 90));
++  await page.evaluate(() => document.fonts.ready);
++  await page.screenshot({ path: "/downloads/ayadati-notices/staff-390.png", fullPage: true });
++
++  // --- a patient sees it on the clinic page ---
++  const pctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const ppage = await pctx.newPage();
++  ppage.on("pageerror", (e) => console.log("PAGEERROR-patient:", e.message));
++  await ppage.goto("http://127.0.0.1:4181/#/directory/clinic-nile");
++  await ppage.locator(".directory-notices").waitFor({ timeout: 20000 });
++  console.log("CLINIC-PAGE:", (await ppage.locator(".directory-notices").innerText()).replace(/\s+/g, " ").slice(0, 90));
++  await ppage.evaluate(() => document.fonts.ready);
++  await ppage.screenshot({ path: "/downloads/ayadati-notices/clinic-page-390.png", fullPage: true });
++
++  // --- and at the top of their thread ---
++  await signIn(ppage, "notice-patient@example.invalid", "NoticePass123456");
++  await ppage.goto("http://127.0.0.1:4181/#/messages");
++  await ppage.locator("#start-clinic").waitFor({ timeout: 20000 });
++  await ppage.locator("#start-clinic").selectOption("clinic-nile");
++  await ppage.getByRole("button", { name: "ابدأ محادثة", exact: true }).click();
++  await ppage.locator("#message-draft").waitFor({ timeout: 20000 });
++  await ppage.waitForTimeout(1500);
++  const threadNotice = await ppage.locator(".thread-notice").count();
++  console.log("THREAD-NOTICE:", threadNotice, threadNotice ? (await ppage.locator(".thread-notice").innerText()).replace(/\s+/g, " ").slice(0, 80) : "none");
++  await ppage.evaluate(() => document.fonts.ready);
++  await ppage.screenshot({ path: "/downloads/ayadati-notices/thread-390.png", fullPage: true });
++
++  await ctx.close();
++  await pctx.close();
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++  await env.cleanup();
++}
+diff --git a/src/components/MessagesScreen.tsx b/src/components/MessagesScreen.tsx
+index 0361145..7cc05df 100644
+--- a/src/components/MessagesScreen.tsx
++++ b/src/components/MessagesScreen.tsx
+@@ -303,6 +303,13 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
+                   ? bookingNames[activePatient] || activeThread?.patientName || "مريض"
+                   : names[activeClinic] || activeClinic}
+               </h2>
++              {activeClinicNotice && (
++                <div className="thread-notice">
++                  <span className="notice-kind">{noticeKindLabel(activeClinicNotice.kind, true)}</span>
++                  <strong>{activeClinicNotice.title}</strong>
++                  {activeClinicNotice.body && <span>{activeClinicNotice.body}</span>}
++                </div>
++              )}
+               {messages === null && <p role="status">جاري تحميل الرسائل...</p>}
+               {messages !== null && messages.length === 0 && <p className="directory-empty">مفيش رسائل لسه. اكتب أول رسالة.</p>}
+               {messages !== null && messages.length > 0 && (
+-- 
+2.34.1
+

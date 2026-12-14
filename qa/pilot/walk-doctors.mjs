@@ -1,0 +1,103 @@
+import { chromium } from "playwright";
+import { mkdirSync, writeFileSync, readFileSync } from "node:fs";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const OUT = "/downloads/ayadati-doctors"; mkdirSync(OUT, { recursive: true });
+const AT = readFileSync("/tmp/at.txt", "utf8").trim();
+const PROJ = "calm-plate-hkm2h";
+const stamp = Date.now().toString().slice(-6);
+const DOC = `dwalk-${stamp}@example.invalid`, PAT = `pwalk-${stamp}@example.invalid`, PASS = "WalkPass123456";
+const log = []; const say = (s) => { log.push(s); console.log(s); };
+async function admin(path, body, method = "POST") {
+  const r = await fetch(`https://identitytoolkit.googleapis.com/v1/projects/${PROJ}/${path}`, { method, headers: { authorization: `Bearer ${AT}`, "content-type": "application/json" }, body: body ? JSON.stringify(body) : undefined });
+  return { status: r.status, json: await r.json().catch(() => ({})) };
+}
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const mk = async () => { const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" }); const p = await c.newPage(); p.on("pageerror", (e) => say("PAGEERROR " + e.message.slice(0, 120))); return p; };
+const shot = async (p, n) => { try { await p.evaluate(() => document.fonts.ready); } catch {} await p.screenshot({ path: `${OUT}/${n}.png`, fullPage: true }); };
+const doc = await mk(), pat = await mk();
+let step = "start";
+try {
+  step = "owner opens the portal";
+  await doc.goto(BASE + "#/portals", { waitUntil: "load" });
+  await doc.waitForTimeout(3000);
+  await doc.getByRole("button", { name: "دخول بوابة الدكتور", exact: true }).click();
+  await doc.waitForTimeout(2500);
+  await doc.locator(".auth-mode button", { hasText: "حساب جديد" }).first().click();
+  await doc.waitForTimeout(2000);
+  await doc.locator("#auth-name").fill("سامي عبد الله");
+  await doc.locator("#auth-email").fill(DOC);
+  await doc.locator("#auth-password").fill(PASS);
+  await doc.locator(".auth-submit").click();
+  await doc.waitForTimeout(5000);
+  await doc.locator("#clinic-name").fill("عيادة المشرفة");
+  await doc.locator("#clinic-doctor").fill("سامي عبد الله");
+  await doc.locator("#clinic-specialty").selectOption({ index: 1 });
+  await doc.locator("#clinic-address").fill("١٢ شارع التحرير، الدقي، الجيزة");
+  await doc.locator("#clinic-maps").fill("https://maps.app.goo.gl/example");
+  await doc.locator("#clinic-phone").fill("01012345678");
+  await doc.locator(".auth-submit").click();
+  await doc.waitForTimeout(8000);
+  await shot(doc, "01-doctor-portal");
+  say(`portal: ${doc.url()}`);
+  step = "verify email";
+  const q = await admin("accounts:query", { limit: "300" });
+  const me = (q.json.userInfo || []).find((u) => u.email === DOC);
+  const up = await admin("accounts:update", { localId: me.localId, emailVerified: true });
+  say(`verify: ${up.status}`);
+  step = "profile save publishes the card";
+  await doc.goto(BASE + "#/clinic/profile", { waitUntil: "load" });
+  await doc.waitForTimeout(4000);
+  const sb = doc.getByRole("button", { name: "احفظ بيانات العيادة", exact: true });
+  if (await sb.count()) { await sb.click(); await doc.waitForTimeout(7000); }
+  const ptxt = (await doc.locator("body").innerText()).replace(/\s+/g, " ");
+  await shot(doc, "02-profile");
+  say(`save: ${ptxt.includes("اتحفظ، والبطاقة العامة اتحدّثت") ? "LISTED" : ptxt.includes("اتحفظ") ? "SAVED-NOT-LISTED" : "FAILED"}`);
+  step = "public directory card";
+  await pat.goto(BASE + "#/directory", { waitUntil: "load" });
+  await pat.waitForTimeout(6000);
+  const names = await pat.locator(".clinic-card h2").evaluateAll((n) => n.map((x) => x.innerText.trim()));
+  await shot(pat, "03-directory");
+  say(`cards=${JSON.stringify(names)}`);
+  step = "patient books with the doctor";
+  if (names.length) {
+    await pat.getByRole("button", { name: "صفحة العيادة", exact: true }).first().click();
+    await pat.waitForTimeout(4000);
+    await shot(pat, "04-clinic-page");
+    await pat.getByRole("button", { name: "روح لبوابة المريض", exact: true }).count();
+    await pat.goto(BASE + "#/portals", { waitUntil: "load" });
+    await pat.waitForTimeout(2000);
+    await pat.getByRole("button", { name: "مريض جديد؟ اعمل حساب", exact: true }).click();
+    await pat.locator("#auth-name").fill("منى عبد الرحمن");
+    await pat.locator("#auth-email").fill(PAT);
+    await pat.locator("#auth-password").fill(PASS);
+    await pat.locator(".auth-submit").click();
+    await pat.waitForTimeout(5000);
+    await pat.goto(BASE + "#/directory", { waitUntil: "load" });
+    await pat.waitForTimeout(5000);
+    await pat.getByRole("button", { name: "صفحة العيادة", exact: true }).first().click();
+    await pat.waitForTimeout(4000);
+    const d = new Date(Date.now() + 86400000);
+    const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    await pat.locator("#booking-day").fill(dayKey);
+    await pat.waitForTimeout(3000);
+    const chips = await pat.locator(".slot-chip").count();
+    say(`slots=${chips}`);
+    if (chips) await pat.locator(".slot-chip").first().click();
+    const nm = pat.locator("#booking-name, input[placeholder*='اسم']").first();
+    if (await nm.count()) await nm.fill("منى عبد الرحمن");
+    const ph = pat.locator("input[type=tel]").first();
+    if (await ph.count()) await ph.fill("01012345678");
+    await shot(pat, "05-booking-form");
+    const submit = pat.getByRole("button", { name: /احجز|تأكيد/ }).first();
+    if (await submit.count()) { await submit.click(); await pat.waitForTimeout(6000); }
+    const btxt = (await pat.locator("body").innerText()).replace(/\s+/g, " ");
+    await shot(pat, "06-booked");
+    say(`booking: ${/اتحفظ|تم حفظ طلبك|الساعة/.test(btxt) ? "BOOKED" : "CHECK :: " + btxt.slice(0, 140)}`);
+  }
+  step = "queue shows it";
+  await doc.goto(BASE + "#/messages", { waitUntil: "load" });
+  await doc.waitForTimeout(5000);
+  await shot(doc, "07-doctor-portal-again");
+  say(`done`);
+} catch (e) { say(`FAILED at ${step}: ${e.message.slice(0, 200)}`); try { await shot(doc, "98-doc"); await shot(pat, "98-pat"); } catch {} }
+finally { writeFileSync(`${OUT}/walk.log`, log.join("\n")); await b.close(); }

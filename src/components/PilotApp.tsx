@@ -66,6 +66,20 @@ export function PilotApp() {
       alive = false;
     };
   }, [firebaseUser?.uid]);
+  // A clinic that predates doctors gets its owner's doctor document on first open.
+  useEffect(() => {
+    if (!firebaseUser) return;
+    void ensureOwnerDoctor().catch(() => {
+      /* not the owner, or rules refused: nothing to build */
+    });
+  }, [firebaseUser?.uid]);
+  // The doctor list for the queue filter (owner and reception only, decided at render).
+  useEffect(() => {
+    if (!firebaseUser) return;
+    void listClinicDoctors()
+      .then(setDoctors)
+      .catch(() => setDoctors([]));
+  }, [firebaseUser?.uid]);
   // A patient's own bookings from every clinic they have booked at, merged with the clinic
   // this session resolved. The rules return only bookings this account created.
   const [crossClinicRows, setCrossClinicRows] = useState<MvpBooking[]>([]);
@@ -147,16 +161,6 @@ export function PilotApp() {
         </main>
       </>
     );
-  // A clinic that predates doctors gets its owner's doctor document on first open.
-  useEffect(() => {
-    if (!currentUser || pilotClinicMissing()) return;
-    const role = pilotRole();
-    if (role !== "doctor" && role !== "receptionist") return;
-    void ensureOwnerDoctor().catch(() => {
-      /* not the owner, or rules refused: nothing to build */
-    });
-  }, [currentUser?.uid]);
-
   // A staff account with no clinic must not be shown the pilot clinic as if it were theirs.
   if (
     currentUser &&
@@ -430,12 +434,6 @@ export function PilotApp() {
   // Owner and reception see every doctor's queue, so they get a filter; a doctor sees their own.
   const staffView = role !== "patient";
   const canFilterDoctors = staffView && pilotSeesAllDoctors();
-  useEffect(() => {
-    if (!canFilterDoctors) return;
-    void listClinicDoctors()
-      .then(setDoctors)
-      .catch(() => setDoctors([]));
-  }, [canFilterDoctors, currentUser?.uid]);
   const rows = (() => {
     const base = pilotBookings();
     if (canFilterDoctors && queueDoctor) {

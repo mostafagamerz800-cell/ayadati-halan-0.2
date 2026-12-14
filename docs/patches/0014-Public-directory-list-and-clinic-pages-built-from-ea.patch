@@ -1,0 +1,461 @@
+From 8bc259feff0c025ccb9260b1417a42d14a577781 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 14:40:22 +0200
+Subject: [PATCH] Public directory: list and clinic pages built from each
+ clinic's saved profile
+
+---
+ qa/pilot/shot-directory.mjs        |  78 +++++++++++
+ src/App.tsx                        |  13 +-
+ src/components/PilotApp.tsx        |  16 +++
+ src/components/PublicDirectory.tsx | 218 +++++++++++++++++++++++++++++
+ src/components/directory.css       |  19 +++
+ src/components/pilot.css           |   1 +
+ src/lib/pilotBackend.ts            |   3 +-
+ 7 files changed, 339 insertions(+), 9 deletions(-)
+ create mode 100644 qa/pilot/shot-directory.mjs
+ create mode 100644 src/components/PublicDirectory.tsx
+ create mode 100644 src/components/directory.css
+
+diff --git a/qa/pilot/shot-directory.mjs b/qa/pilot/shot-directory.mjs
+new file mode 100644
+index 0000000..29ef2a0
+--- /dev/null
++++ b/qa/pilot/shot-directory.mjs
+@@ -0,0 +1,78 @@
++// The public directory with real clinic documents in it.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc } from "firebase/firestore";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++await env.withSecurityRulesDisabled(async (c) => {
++  const f = c.firestore();
++  const clinic = (id, name, specialtyId, custom, address, maps, from, to, minutes, status = "active") => ({
++    id, name, doctorName: "أحمد سامي", phone: "+201000000001", status, ownerUid: "doc-" + id,
++    createdAt: 1, updatedAt: 1, slotMinutes: minutes, openFrom: from, openTo: to,
++    address, mapsUrl: maps, specialtyId, specialtyCustom: custom,
++  });
++  await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", "internal-medicine", "", "١٢ شارع التحرير، الدقي، الجيزة", "https://maps.app.goo.gl/nile1", "09:00", "17:00", 20));
++  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1", phone: "+201000000001", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
++  await setDoc(doc(f, "clinics/clinic-sport"), clinic("clinic-sport", "عيادة الحركة", "other", "طب رياضي", "٥ شارع ٩، المعادي، القاهرة", "https://maps.app.goo.gl/sport2", "16:00", "21:00", 30));
++  await setDoc(doc(f, "clinicDirectory/clinic-sport"), { id: "clinic-sport", name: "عيادة الحركة", specialtyId: "other", specialtyCustom: "طب رياضي", address: "٥ شارع ٩، المعادي، القاهرة", mapsUrl: "https://maps.app.goo.gl/sport2", phone: "+201000000002", openFrom: "16:00", openTo: "21:00", slotMinutes: 30, updatedAt: 1 });
++  await setDoc(doc(f, "clinics/clinic-off"), clinic("clinic-off", "عيادة مقفولة", "cardiology", "", "الجيزة", "", "10:00", "14:00", 15, "suspended"));
++});
++mkdirSync("/downloads/ayadati-directory", { recursive: true });
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4177", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4177")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  for (const width of [390, 1280]) {
++    const ctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++    const page = await ctx.newPage();
++    page.on("pageerror", (e) => console.log("PAGEERROR:", e.message));
++    await page.goto("http://127.0.0.1:4177/#/directory");
++    await page.locator(".clinic-card").first().waitFor({ timeout: 20000 });
++    const cards = await page.locator(".clinic-card").count();
++    const names = await page.locator(".clinic-card h2").allInnerTexts();
++    console.log(`LIST-${width}: cards=${cards} names=${JSON.stringify(names)}`);
++    await page.evaluate(() => document.fonts.ready);
++    await page.screenshot({ path: `/downloads/ayadati-directory/list-${width}.png`, fullPage: true });
++
++    await page.locator("#directory-search").fill("الحركة");
++    await page.waitForTimeout(400);
++    const filtered = await page.locator(".clinic-card").count();
++    console.log(`SEARCH-${width}: cards=${filtered}`);
++    await page.screenshot({ path: `/downloads/ayadati-directory/search-${width}.png`, fullPage: true });
++    await page.locator("#directory-search").fill("");
++    await page.waitForTimeout(400);
++
++    await page.locator(".clinic-card .clinic-button").first().click();
++    await page.locator(".directory-clinic-page h1").waitFor({ timeout: 10000 });
++    const title = await page.locator(".directory-clinic-page h1").innerText();
++    const facts = await page.locator(".directory-facts dd").allInnerTexts();
++    const mapHref = await page.locator(".directory-actions a").first().getAttribute("href");
++    console.log(`CLINIC-${width}: title=${title} facts=${JSON.stringify(facts)} map=${mapHref}`);
++    await page.evaluate(() => document.fonts.ready);
++    await page.screenshot({ path: `/downloads/ayadati-directory/clinic-${width}.png`, fullPage: true });
++    await ctx.close();
++  }
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++  await env.cleanup();
++}
+diff --git a/src/App.tsx b/src/App.tsx
+index 9ed361e..0c1c27a 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -64,7 +64,7 @@ import { useAuth } from './context/AuthContext';
+ import { AuthScreen } from './components/AuthScreen';
+ import { DynamicCursor } from './components/DynamicCursor';
+ import { ClinicExperience } from './components/ClinicExperience';
+-import { ClinicDirectory } from './components/ClinicDirectory';
++import { PublicDirectory } from './components/PublicDirectory';
+ import { cleanDoctorName, doctorDisplayName } from './lib/clinicProfile';
+ import { ClinicIllustration } from './components/ClinicIllustration';
+ import './components/clinic-polish.css';
+@@ -2791,6 +2791,7 @@ export default function App() {
+   const [demoBypassAuth, setDemoBypassAuth] = useState(true);
+   const [tenants, setTenants] = useState(INITIAL_SAAS_TENANTS);
+   const [activeTenantId, setActiveTenantId] = useState(INITIAL_SAAS_TENANTS[0].id);
++  const [directoryClinicId, setDirectoryClinicId] = useState<string | null>(null);
+ 
+   // DEV-COPY ONLY: deep-link + fake-data seeding for local inspection
+   // e.g. ?portal=reception&seed=1 — no effect on the real project.
+@@ -3108,14 +3109,10 @@ export default function App() {
+         />
+       )}
+       {activePortal === 'patient-directory' && (
+-        <ClinicDirectory
++        <PublicDirectory
+           lang={uiLang}
+-          tenants={tenants}
+-          onSelectTenant={(doc: Tenant) => {
+-            setActiveTenantId(doc.id);
+-            window.location.hash = '/clinic/home';
+-            setActivePortal('landing');
+-          }}
++          clinicId={directoryClinicId}
++          onOpenClinic={setDirectoryClinicId}
+           onBackToHome={() => setActivePortal('landing')}
+         />
+       )}
+diff --git a/src/components/PilotApp.tsx b/src/components/PilotApp.tsx
+index 6d3cc85..0e9e9a6 100644
+--- a/src/components/PilotApp.tsx
++++ b/src/components/PilotApp.tsx
+@@ -6,6 +6,7 @@ import { PilotNotice } from "./PilotNotice";
+ import { BillingPage } from "./BillingPage";
+ import { ClinicRequestScreen } from "./ClinicRequestScreen";
+ import { ClinicProfileScreen } from "./ClinicProfileScreen";
++import { PublicDirectory } from "./PublicDirectory";
+ import { AdminPortal } from "./AdminPortal";
+ import {
+   DoctorPortal,
+@@ -159,6 +160,21 @@ export function PilotApp() {
+         />
+       </>
+     );
++  if (route.startsWith("#/directory")) {
++    const directoryId = route.replace("#/directory", "").replace(/^\//, "") || null;
++    return (
++      <>
++        <ThemeToggle />
++        {chrome}
++        <PublicDirectory
++          lang={lang}
++          clinicId={directoryId}
++          onOpenClinic={(id) => go(id ? `#/directory/${id}` : "#/directory")}
++          onBackToHome={() => go("#/portals")}
++        />
++      </>
++    );
++  }
+   if (route.startsWith("#/clinic/profile"))
+     return (
+       <>
+diff --git a/src/components/PublicDirectory.tsx b/src/components/PublicDirectory.tsx
+new file mode 100644
+index 0000000..bb4f149
+--- /dev/null
++++ b/src/components/PublicDirectory.tsx
+@@ -0,0 +1,218 @@
++import { useEffect, useMemo, useState } from "react";
++import { ArrowLeft, ArrowRight, MapPin, Phone, Search, Stethoscope } from "lucide-react";
++import { listDirectory, type DirectoryEntry } from "../lib/pilotBackend";
++import { specialtyLabel } from "../lib/clinicProfile";
++import type { Language } from "../lib/clinic.config";
++import "./clinic-polish.css";
++import "./clinic.css";
++import "./directory.css";
++
++type Props = {
++  lang: Language;
++  /** The clinic whose page is open, or null for the list. */
++  clinicId?: string | null;
++  onOpenClinic: (id: string | null) => void;
++  onBackToHome: () => void;
++};
++
++const hoursOf = (entry: DirectoryEntry, ar: boolean) =>
++  entry.openFrom && entry.openTo
++    ? `${entry.openFrom} - ${entry.openTo}${entry.slotMinutes ? (ar ? ` · الكشف ${entry.slotMinutes} دقيقة` : ` · ${entry.slotMinutes} min per visit`) : ""}`
++    : "";
++
++/**
++ * The public directory: real clinics, read from the clinic directory documents, nothing else.
++ * Everything on a card is a field of the document; nothing here is demo data or marketing copy.
++ */
++export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: Props) {
++  const [entries, setEntries] = useState<DirectoryEntry[] | null>(null);
++  const [error, setError] = useState("");
++  const [query, setQuery] = useState("");
++  const [specialty, setSpecialty] = useState("all");
++  const ar = lang === "ar";
++  const Arrow = ar ? ArrowLeft : ArrowRight;
++
++  const load = () => {
++    setError("");
++    setEntries(null);
++    listDirectory()
++      .then((rows) => setEntries(rows))
++      .catch(() => {
++        setEntries([]);
++        setError(ar ? "تعذّر تحميل دليل العيادات. جرّب تاني." : "Could not load the directory. Try again.");
++      });
++  };
++  useEffect(load, []);
++
++  const open = entries?.find((entry) => entry.id === clinicId) || null;
++
++  const specialties = useMemo(() => {
++    const seen = new Map<string, string>();
++    (entries || []).forEach((entry) => {
++      const label = specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang);
++      if (label) seen.set(label, label);
++    });
++    return Array.from(seen.values()).sort();
++  }, [entries, lang]);
++
++  const visible = useMemo(() => {
++    const needle = query.trim().toLowerCase();
++    return (entries || []).filter((entry) => {
++      const label = specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang);
++      if (specialty !== "all" && label !== specialty) return false;
++      if (!needle) return true;
++      return [entry.name, label, entry.address].some((value) => value.toLowerCase().includes(needle));
++    });
++  }, [entries, query, specialty, lang]);
++
++  if (open) {
++    return (
++      <div className="clinic-site" dir={ar ? "rtl" : "ltr"}>
++        <main className="clinic-section">
++          <div className="clinic-container directory-container">
++            <button className="text-link" onClick={() => onOpenClinic(null)}>
++              <Arrow size={18} />
++              {ar ? "كل العيادات" : "All clinics"}
++            </button>
++            <article className="directory-clinic-page">
++              <span className="icon-tile">
++                <Stethoscope />
++              </span>
++              <h1>{open.name}</h1>
++              <p className="directory-clinic-specialty">
++                {specialtyLabel(open.specialtyId, open.specialtyCustom, lang) || (ar ? "تخصص غير مذكور" : "Specialty not given")}
++              </p>
++              <dl className="directory-facts">
++                <div>
++                  <dt>{ar ? "العنوان" : "Address"}</dt>
++                  <dd>{open.address || (ar ? "مش مذكور" : "Not given")}</dd>
++                </div>
++                <div>
++                  <dt>{ar ? "المواعيد" : "Hours"}</dt>
++                  <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
++                </div>
++                <div>
++                  <dt>{ar ? "الموبايل" : "Mobile"}</dt>
++                  <dd><span className="ltr" dir="ltr">{open.phone || "—"}</span></dd>
++                </div>
++              </dl>
++              <div className="directory-actions">
++                {open.mapsUrl && (
++                  <a className="clinic-button primary" href={open.mapsUrl} target="_blank" rel="noreferrer noopener">
++                    <MapPin size={18} />
++                    {ar ? "الموقع على الخريطة" : "Open in Maps"}
++                  </a>
++                )}
++                {open.phone && (
++                  <a className="clinic-button secondary" href={`tel:${open.phone}`}>
++                    <Phone size={18} />
++                    {ar ? "اتصل بالعيادة" : "Call the clinic"}
++                  </a>
++                )}
++              </div>
++              <p className="directory-note">
++                {ar
++                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. للعيادة دي، كلمها على الرقم اللي فوق."
++                  : "Online booking still runs on the pilot clinic only. For this clinic, call the number above."}
++              </p>
++            </article>
++          </div>
++        </main>
++      </div>
++    );
++  }
++
++  return (
++    <div className="clinic-site" dir={ar ? "rtl" : "ltr"}>
++      <main className="clinic-section">
++        <div className="clinic-container directory-container">
++          <button className="text-link" onClick={onBackToHome}>
++            <Arrow size={18} />
++            {ar ? "رجوع" : "Back"}
++          </button>
++          <div className="section-heading">
++            <span className="eyebrow">{ar ? "الدليل" : "Directory"}</span>
++            <h1>{ar ? "العيادات المسجّلة" : "Registered clinics"}</h1>
++            <p>
++              {ar
++                ? "كل عيادة هنا بياناتها من ملف العيادة اللي صاحبها مسجّله."
++                : "Every clinic here is listed from the profile its owner saved."}
++            </p>
++          </div>
++
++          <div className="directory-controls">
++            <label className="directory-filter" htmlFor="directory-search">
++              <Search size={20} />
++              <input
++                id="directory-search"
++                type="search"
++                value={query}
++                onChange={(event) => setQuery(event.target.value)}
++                placeholder={ar ? "اسم العيادة أو المنطقة" : "Clinic name or area"}
++              />
++            </label>
++            <label className="directory-filter" htmlFor="directory-specialty">
++              <span>{ar ? "التخصص" : "Specialty"}</span>
++              <select id="directory-specialty" value={specialty} onChange={(event) => setSpecialty(event.target.value)}>
++                <option value="all">{ar ? "كل التخصصات" : "All specialties"}</option>
++                {specialties.map((label) => (
++                  <option value={label} key={label}>
++                    {label}
++                  </option>
++                ))}
++              </select>
++            </label>
++          </div>
++
++          {error && (
++            <div className="auth-alert" role="alert">
++              <p>{error}</p>
++              <button className="clinic-button secondary" onClick={load}>
++                {ar ? "حاول تاني" : "Try again"}
++              </button>
++            </div>
++          )}
++          {entries === null && !error && <p role="status">{ar ? "جاري تحميل العيادات..." : "Loading clinics..."}</p>}
++          {entries !== null && !error && entries.length === 0 && (
++            <div className="directory-empty">
++              <p>
++                {ar
++                  ? "مفيش عيادات منشورة لحد دلوقتي. العيادة بتظهر هنا بعد ما صاحبها يحفظ بياناتها ويأكد الإيميل."
++                  : "No clinics are listed yet. A clinic appears here once its owner saves the profile and confirms the email."}
++              </p>
++            </div>
++          )}
++          {entries !== null && visible.length === 0 && entries.length > 0 && (
++            <div className="directory-empty">
++              <p>{ar ? "مفيش نتائج مطابقة." : "No matches."}</p>
++            </div>
++          )}
++          <div className="clinic-grid services-grid">
++            {visible.map((entry) => (
++              <article className="clinic-card" key={entry.id}>
++                <span className="icon-tile" style={{ marginBlockStart: 4 }}>
++                  <Stethoscope />
++                </span>
++                <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
++                <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || "—"}</p>
++                {entry.address && <p className="field-hint">{entry.address}</p>}
++                {hoursOf(entry, ar) && <p className="field-hint">{hoursOf(entry, ar)}</p>}
++                {entry.mapsUrl && (
++                  <a className="text-link" href={entry.mapsUrl} target="_blank" rel="noreferrer noopener">
++                    {ar ? "الموقع على الخريطة" : "Location in Maps"}
++                  </a>
++                )}
++                <div className="card-actions">
++                  <button className="clinic-button primary" onClick={() => onOpenClinic(entry.id)}>
++                    {ar ? "صفحة العيادة" : "Clinic page"}
++                    <Arrow size={16} />
++                  </button>
++                </div>
++              </article>
++            ))}
++          </div>
++        </div>
++      </main>
++    </div>
++  );
++}
+diff --git a/src/components/directory.css b/src/components/directory.css
+new file mode 100644
+index 0000000..0bbf1d4
+--- /dev/null
++++ b/src/components/directory.css
+@@ -0,0 +1,19 @@
++.directory-container{max-width:1040px;margin-inline:auto}
++.directory-controls{display:flex;flex-wrap:wrap;gap:12px;margin-block:20px}
++.directory-controls .directory-filter{flex:1 1 240px}
++.directory-filter{display:flex;align-items:center;gap:8px;background:#fffefa;border:1px solid #dce3d7;border-radius:12px;padding:10px 12px}
++.directory-filter input,.directory-filter select{border:0;background:transparent;font:inherit;color:inherit;width:100%;min-height:28px}
++.directory-filter input:focus,.directory-filter select:focus{outline:none}
++.directory-container .clinic-grid{grid-template-columns:repeat(auto-fit,minmax(280px,340px));justify-content:center}
++.directory-clinic-page{background:#fffefa;border:1px solid #dce3d7;border-radius:18px;padding:24px;margin-top:20px;max-width:600px;margin-inline:auto}
++.directory-clinic-page h1{margin:12px 0 4px;font-size:1.6rem}
++.directory-clinic-specialty{color:#536b60;margin:0 0 18px}
++.directory-facts{display:grid;gap:12px;margin:0 0 20px}
++.directory-facts dt{font-size:.8rem;color:#536b60}
++.directory-facts dd{margin:2px 0 0;font-size:1rem}
++.directory-facts dd .ltr{unicode-bidi:isolate}
++.directory-actions{display:flex;flex-wrap:wrap;gap:12px}
++.directory-note{margin-top:18px;font-size:.85rem;color:#536b60;line-height:1.8}
++.directory-empty{padding:24px;border:1px dashed #dce3d7;border-radius:14px;color:#536b60;line-height:1.9}
++html[data-theme="dark"] .directory-clinic-page,html[data-theme="dark"] .directory-filter{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
++html[data-theme="dark"] .directory-clinic-specialty,html[data-theme="dark"] .directory-note,html[data-theme="dark"] .directory-facts dt{color:#bbcac0}
+diff --git a/src/components/pilot.css b/src/components/pilot.css
+index fa0d1fe..48167c5 100644
+--- a/src/components/pilot.css
++++ b/src/components/pilot.css
+@@ -70,6 +70,7 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
+    button. On the two clinic-profile screens it sits in the flow at the top instead. */
+ @media (max-width: 760px) {
+   body:has(.clinic-profile) .theme-toggle,
++  body:has(.directory-container) .theme-toggle,
+   body:has(.clinic-request) .theme-toggle {
+     position: static;
+     inset: auto;
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index ed828f3..7eabcda 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -229,7 +229,7 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
+   await batch.commit();
+  });
+ }
+-export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string};
++export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string;openFrom:string;openTo:string;slotMinutes:number};
+ export async function listDirectory():Promise<DirectoryEntry[]>{
+  try{
+   const snap=await getDocs(collection(db,'clinicDirectory'));
+@@ -237,6 +237,7 @@ export async function listDirectory():Promise<DirectoryEntry[]>{
+    id:String(x.id||d.id),name:String(x.name||''),
+    specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
+    address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
++   openFrom:String(x.openFrom||''),openTo:String(x.openTo||''),slotMinutes:Number(x.slotMinutes||0),
+   };});
+  }catch{return [];}
+ }
+-- 
+2.34.1
+

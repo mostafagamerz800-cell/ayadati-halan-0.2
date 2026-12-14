@@ -1,0 +1,1049 @@
+From d9a042a63263f48089b40344c0d9e337449ba3a1 Mon Sep 17 00:00:00 2001
+From: Ayadati agent <agent@ayadati.local>
+Date: Mon, 14 Dec 2026 13:42:45 +0200
+Subject: [PATCH] clinic profile: address, Google Maps link, and a specialty
+ list with the doctor's own words
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+The clinic's location is now data, not something each screen invents. One shared
+module (src/lib/clinicProfile.ts) holds the specialty list, the map-link check,
+the address cap and the fact sheet, and every surface uses it.
+
+- Address and map link. The signup form asks for the address and, directly under
+  it, the clinic's Google Maps link. The owner's new edit screen (#/clinic/profile)
+  edits the same fields. Both are stored on the clinic document and on the public
+  directory entry, in one save, so the card a patient sees and the facts the rest
+  of the app uses cannot drift apart. The address keeps its 200-character cap.
+- The map link is checked, not free text: https only, a Google Maps host, and a
+  maps path. The rules enforce it too (mapsUrlOk), so a hand-written client cannot
+  store a street address in the field.
+- Specialties: 33 entries covering Egyptian practice, Arabic labels with English
+  names, plus "other". A picked specialty and the doctor's own words are stored in
+  two fields (specialtyId, specialtyCustom) so the two can be told apart later; a
+  picked specialty must carry no free text, and "other" must carry some. The rules
+  enforce the same pairing (specialtyOk).
+- The fact sheet: clinicFactSheet() builds the plain-text block an assistant can be
+  given (clinic, doctor, specialty, address, map link, mobile, hours), and the
+  owner's edit screen shows it, so the address reaches whatever reads it.
+- WhatsApp: the templates gained {رابط_الخريطة} / {maps_link}, and the booking
+  confirmation now carries the map link as a link instead of describing the
+  address. The message stays a wa.me link the doctor sends, as before.
+
+Tests: 82/82 rules tests (10 new ones for the profile fields), 34/34 in the probe
+suite, tsc clean, production build clean. The screens were not walked in a browser
+this run. Nothing deployed, pushed or spent.
+---
+ firestore.rules                        |  32 +++-
+ qa/pilot/probe-rules-gaps.mjs          |   4 +-
+ qa/pilot/test-rules-v3.mjs             |  18 ++-
+ src/App.tsx                            |  23 ++-
+ src/components/AdminPortal.tsx         |   4 +-
+ src/components/ClinicDirectory.tsx     |  21 +++
+ src/components/ClinicProfileScreen.tsx | 205 +++++++++++++++++++++++++
+ src/components/ClinicRequestScreen.tsx |  94 +++++++++++-
+ src/components/PilotApp.tsx            |  14 ++
+ src/components/pilot.css               |  12 ++
+ src/lib/clinicProfile.ts               | 133 ++++++++++++++++
+ src/lib/pilotBackend.ts                | 100 +++++++++---
+ 12 files changed, 625 insertions(+), 35 deletions(-)
+ create mode 100644 src/components/ClinicProfileScreen.tsx
+ create mode 100644 src/lib/clinicProfile.ts
+
+diff --git a/firestore.rules b/firestore.rules
+index 9e653a9..f9c7dfd 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -78,6 +78,23 @@ service cloud.firestore {
+     function validId(id) {
+       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+     }
++    // A Google Maps link, not free text: https, a Google Maps host, a maps path, and short.
++    function mapsUrlOk(u) {
++      return u is string && u.size() <= 512 && (
++        u.matches('^https://maps[.]app[.]goo[.]gl/.+')
++        || u.matches('^https://goo[.]gl/maps/.+')
++        || u.matches('^https://maps[.]google[.]com/maps.*')
++        || u.matches('^https://(www[.])?google[.]com/maps.*')
++        || u.matches('^https://(www[.])?google[.]com[.]eg/maps.*')
++      );
++    }
++    // The clinic's own words are only stored when "other" was picked, so the two can be told apart.
++    function specialtyOk(id, custom) {
++      return (id is string && id.matches('^[a-z][a-z0-9-]{1,40}$'))
++        && (custom is string && custom.size() <= 100)
++        // a picked specialty carries no free text, and "other" always carries the doctor's words
++        && (id == 'other' ? custom.size() > 0 : custom == '');
++    }
+     function validPhone(p) {
+       // Egyptian mobile, normalised to E.164. 010/011/012/015 prefixes.
+       return p is string && p.matches('^\\+201[0125][0-9]{8}$');
+@@ -101,7 +118,8 @@ service cloud.firestore {
+         && (d.turn == null || (d.turn is int && d.turn > 0));
+     }
+     function validClinic(d, c) {
+-      return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialty', 'status',
++      return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialtyId', 'specialtyCustom',
++                               'address', 'mapsUrl', 'status',
+                                'ownerUid', 'createdAt', 'updatedAt', 'slotMinutes', 'openFrom', 'openTo'])
+         && d.keys().hasAll(['id', 'name', 'doctorName', 'phone', 'status', 'ownerUid', 'createdAt', 'updatedAt'])
+         && d.id == c
+@@ -111,7 +129,9 @@ service cloud.firestore {
+         && d.status in ['pending', 'active', 'suspended']
+         && d.ownerUid is string && validId(d.ownerUid)
+         && d.createdAt is int && d.updatedAt is int
+-        && (!('specialty' in d) || (d.specialty is string && d.specialty.size() <= 100))
++        && (!('address' in d) || (d.address is string && d.address.size() <= 200))
++        && (!('mapsUrl' in d) || d.mapsUrl == '' || mapsUrlOk(d.mapsUrl))
++        && (!('specialtyId' in d) || (!('specialtyCustom' in d) || specialtyOk(d.specialtyId, d.specialtyCustom)))
+         && (!('slotMinutes' in d) || (d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120))
+         && (!('openFrom' in d) || (d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
+         && (!('openTo' in d) || (d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
+@@ -203,15 +223,19 @@ service cloud.firestore {
+           && request.auth.token.email_verified == true
+           && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid
+           && get(clinicPath(c)).data.status == 'active'))
+-        && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt',
++        && request.resource.data.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'address',
++                                                 'mapsUrl', 'phone', 'updatedAt',
+                                                  'slotMinutes', 'openFrom', 'openTo'])
+         && request.resource.data.id == c
+         && validPhone(request.resource.data.phone)
+         // Every field on a public card is a string of known length. An empty name or an
+         // object smuggled into the address used to pass.
+         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+-        && (!('specialty' in request.resource.data) || (request.resource.data.specialty is string && request.resource.data.specialty.size() <= 100))
+         && (!('address' in request.resource.data) || (request.resource.data.address is string && request.resource.data.address.size() <= 200))
++        && (!('mapsUrl' in request.resource.data) || request.resource.data.mapsUrl == '' || mapsUrlOk(request.resource.data.mapsUrl))
++        && (!('specialtyId' in request.resource.data)
++            || specialtyOk(request.resource.data.specialtyId,
++                           ('specialtyCustom' in request.resource.data) ? request.resource.data.specialtyCustom : ''))
+         && (!('slotMinutes' in request.resource.data) || (request.resource.data.slotMinutes is int && request.resource.data.slotMinutes >= 5 && request.resource.data.slotMinutes <= 120))
+         && (!('openFrom' in request.resource.data) || (request.resource.data.openFrom is string && request.resource.data.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
+         && (!('openTo' in request.resource.data) || (request.resource.data.openTo is string && request.resource.data.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
+diff --git a/qa/pilot/probe-rules-gaps.mjs b/qa/pilot/probe-rules-gaps.mjs
+index 45d4e09..c751cc4 100644
+--- a/qa/pilot/probe-rules-gaps.mjs
++++ b/qa/pilot/probe-rules-gaps.mjs
+@@ -56,7 +56,7 @@ try{
+       await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
+     await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
+     await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
+-    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
++    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1});
+     await setDoc(doc(f,'clinics/clinic-b/bookings/b1'),booking('b1','pb',future+DAY));
+     await setDoc(doc(f,'clinics/clinic-b/bookings/b1/private/contact'),{phone:'+201012345679',updatedAt:1});
+     await setDoc(doc(f,'clinics/clinic-b/slots/'+slotId(future+DAY)),{bookingId:'b1',slotAt:future+DAY,createdAt:1});
+@@ -134,7 +134,7 @@ try{
+     assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
+       id:'clinic-a',name:'',specialty:{a:'b'},address:{nested:{deep:'x'.repeat(2000)}},phone:'+201000000001',updatedAt:2})));
+   await ok('CONTROL a well formed card is accepted',
+-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
++    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
+   await ok('CONTROL an over long address is refused',
+     assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',address:'x'.repeat(201),phone:'+201000000001',updatedAt:3})));
+ 
+diff --git a/qa/pilot/test-rules-v3.mjs b/qa/pilot/test-rules-v3.mjs
+index b8ffa23..45d8dd1 100644
+--- a/qa/pilot/test-rules-v3.mjs
++++ b/qa/pilot/test-rules-v3.mjs
+@@ -55,7 +55,7 @@ try{
+       await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
+     await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
+     await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
+-    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
++    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1});
+     // one existing booking per clinic, made through the back door
+     const at=future+DAY;
+     await setDoc(doc(f,'clinics/clinic-a/bookings/a1'),booking('a1','pa',at));
+@@ -152,7 +152,7 @@ try{
+   // ---- 10. the public listing needs a confirmed email, the portal does not ----
+   const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
+   const unverified=db('da'); // owns clinic-a, email not confirmed in this context
+-  const entryA={id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1};
++  const entryA={id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1};
+   await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-a'),entryA)));
+   await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
+   await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
+@@ -163,6 +163,20 @@ try{
+   await ok('the listing is gone once the clinic is suspended',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the clinic is still listed');})());
+   await ok('a suspended clinic owner cannot republish the listing',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
+ 
++  // ---- 12. the clinic profile: address, map link, specialty ----
++  await ok('a clinic signup with a bad map link is refused',assertFails(setDoc(doc(db('dz'),'clinics/clinic-dz'),{...clinic('clinic-dz','dz','active'),address:'الجيزة',mapsUrl:'not a link',specialtyId:'internal-medicine',specialtyCustom:''})));
++  await ok('a clinic signup with a full profile is accepted',assertSucceeds(setDoc(doc(db('dz'),'clinics/clinic-dz'),{...clinic('clinic-dz','dz','active'),address:'الجيزة',mapsUrl:'https://www.google.com/maps/place/30.0,31.2',specialtyId:'internal-medicine',specialtyCustom:''})));
++  const dzVerified=env.authenticatedContext('dz',{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
++  const profileCard=(over)=>({id:'clinic-dz',name:'عيادة د',specialtyId:'internal-medicine',specialtyCustom:'',address:'١٢ شارع التحرير، الدقي',mapsUrl:'https://maps.app.goo.gl/abc123',phone:'+201000000002',updatedAt:9,...over});
++  await ok('a card with a Google Maps link is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({}))));
++  await ok('a card with a free-text address instead of a map link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'١٢ شارع التحرير'}))));
++  await ok('a card with a non-Google https link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'https://example.com/place'}))));
++  await ok('a card with a plain http map link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'http://maps.app.goo.gl/abc123'}))));
++  await ok('a card whose specialty is "other" with no words is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:''}))));
++  await ok('a card with a picked specialty and extra words is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'cardiology',specialtyCustom:'وأي حاجة'}))));
++  await ok('a card with "other" and the own words is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:'طب رياضي'}))));
++  await ok('a card with an over long address is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({address:'x'.repeat(201)}))));
++
+   console.log(`\n${pass} passed, ${fails.length} failed`);
+   if(fails.length) console.log('FAILED:',fails.join(' | '));
+ } finally {
+diff --git a/src/App.tsx b/src/App.tsx
+index 950bb3d..6c4fb75 100644
+--- a/src/App.tsx
++++ b/src/App.tsx
+@@ -92,6 +92,7 @@ export interface Tenant {
+   reviewScore: string;
+   consultationFee: number;
+   address: string;
++  mapsUrl: string;
+   phone: string;
+   secretaryPhone: string;
+   email: string;
+@@ -124,6 +125,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
+     reviewScore: '4.9/5',
+     consultationFee: 500,
+     address: 'Demo location only',
++    mapsUrl: '',
+     phone: 'DEMO-NO-CONTACT',
+     secretaryPhone: 'DEMO-NO-CONTACT',
+     email: 'demo@example.invalid',
+@@ -158,6 +160,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
+     reviewScore: '5.0/5',
+     consultationFee: 750,
+     address: 'Demo location only',
++    mapsUrl: '',
+     phone: 'DEMO-NO-CONTACT',
+     secretaryPhone: 'DEMO-NO-CONTACT',
+     email: 'demo@example.invalid',
+@@ -192,6 +195,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
+     reviewScore: '4.9/5',
+     consultationFee: 450,
+     address: 'Demo location only',
++    mapsUrl: '',
+     phone: 'DEMO-NO-CONTACT',
+     secretaryPhone: 'DEMO-NO-CONTACT',
+     email: 'demo@example.invalid',
+@@ -292,6 +296,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
+       tagline: `Professional ${docForm.specialty} Care by ${docForm.doctorName}`,
+       bio: `Experienced specialist in ${docForm.specialty} committed to advanced clinical treatments and compassionate care.`,
+       qualifications: docForm.qualifications ? docForm.qualifications.split(',').map((s: string) => s.trim()) : ['MD Specialist', 'Board Certified'],
++      mapsUrl: '',
+       rating: '5.0 / 5.0',
+       reviewScore: '5.0/5',
+       consultationFee: Number(docForm.consultationFee) || 500,
+@@ -1171,14 +1176,19 @@ export function resolveTemplateVariables(
+   templateText: string,
+   patient: TodayAppointment,
+   doctorName: string,
+-  reminderLeadTime?: string
++  reminderLeadTime?: string,
++  mapsUrl?: string
+ ): string {
++  // The patient gets the map link, not a description of the address: WhatsApp turns the link
++  // into a tap that opens the place, and a written address is what people get wrong.
++  const map = (mapsUrl || '').trim();
+   return templateText
+     .replace(/\{اسم_المريض\}|\{patient_name\}/g, patient.name)
+     .replace(/\{التاريخ\}|\{date\}/g, patient.dateLabel || '2026-11-05')
+     .replace(/\{الساعة\}|\{time\}/g, patient.time)
+     .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorName)
+-    .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة');
++    .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة')
++    .replace(/\{رابط_الخريطة\}|\{maps_link\}/g, map);
+ }
+ 
+ export interface WhatsAppPatientAlertsSectionProps {
+@@ -1217,7 +1227,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+   });
+   const [templates, setTemplates] = useState<Record<WaTemplateType, string>>(() => {
+     const defaults: Record<WaTemplateType, string> = {
+-      booking_confirm: `مرحباً {اسم_المريض}، تم تأكيد حجز موعدكم في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة}. نتمنى لكم دوام الصحة.`,
++      booking_confirm: `مرحباً {اسم_المريض}، تم تأكيد حجز موعدكم في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة}. موقع العيادة على الخريطة: {رابط_الخريطة} نتمنى لكم دوام الصحة.`,
+       appointment_reminder: `تذكير للمريض/ة {اسم_المريض}: موعد الكشف في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة} ({وقت_التذكير}). برجاء الحضور قبل الموعد بـ 15 دقيقة.`,
+       reschedule_cancel: `عناية الأستاذ/ة {اسم_المريض}، بخصوص موعدكم يوم {التاريخ} الساعة {الساعة} في عيادة {اسم_الدكتور}، يرجى التواصل معنا لتنسيق تعديل أو إلغاء الموعد.`
+     };
+@@ -1528,7 +1538,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+                   onClick={() => {
+                     setActiveTemplateKey(item.key);
+                     const samplePt = appointments[0] || SEEDED_TODAY_APPOINTMENTS[0];
+-                    setAlertMessage(resolveTemplateVariables(templates[item.key], samplePt, tenant.doctorName, reminderLeadTime));
++                    setAlertMessage(resolveTemplateVariables(templates[item.key], samplePt, tenant.doctorName, reminderLeadTime, tenant.mapsUrl));
+                   }}
+                   className={`py-2.5 px-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
+                     activeTemplateKey === item.key
+@@ -1552,7 +1562,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+                   type="button"
+                   onClick={() => {
+                     const samplePt = appointments[0] || SEEDED_TODAY_APPOINTMENTS[0];
+-                    setAlertMessage(resolveTemplateVariables(templates[activeTemplateKey], samplePt, tenant.doctorName, reminderLeadTime));
++                    setAlertMessage(resolveTemplateVariables(templates[activeTemplateKey], samplePt, tenant.doctorName, reminderLeadTime, tenant.mapsUrl));
+                   }}
+                   className="text-xs font-bold text-[#214f45] hover:underline cursor-pointer"
+                 >
+@@ -1666,7 +1676,8 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
+                   templates[activeTemplateKey],
+                   patient,
+                   tenant.doctorName,
+-                  reminderLeadTime
++                  reminderLeadTime,
++                  tenant.mapsUrl
+                 );
+                 const waLink = buildWaMeLink(patient.phone, alertMessage);
+                 const waTemplateLink = buildWaMeLink(patient.phone, personalizedTemplateMsg);
+diff --git a/src/components/AdminPortal.tsx b/src/components/AdminPortal.tsx
+index 9e3d6f4..ec8010d 100644
+--- a/src/components/AdminPortal.tsx
++++ b/src/components/AdminPortal.tsx
+@@ -51,7 +51,9 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
+     setBusy(clinic.id);
+     setError("");
+     try {
+-      await approveClinic(clinic, (specialty[clinic.id] || "").trim().slice(0, 100));
++      // The admin types the specialty in their own words, so it is stored as the clinic's own
++      // wording rather than as a picked id: the two are kept apart on purpose.
++      await approveClinic(clinic, "other", (specialty[clinic.id] || "").trim().slice(0, 100));
+       await load();
+     } catch {
+       setError("الموافقة ما اتحفظتش. حدّث الصفحة وحاول تاني.");
+diff --git a/src/components/ClinicDirectory.tsx b/src/components/ClinicDirectory.tsx
+index e678ac4..fa25417 100644
+--- a/src/components/ClinicDirectory.tsx
++++ b/src/components/ClinicDirectory.tsx
+@@ -83,6 +83,21 @@ export function ClinicDirectory({
+                 <p>
+                   <bdi>{tenant.specialty}</bdi>
+                 </p>
++                {tenant.address && (
++                  <p className="field-hint">
++                    <bdi>{tenant.address}</bdi>
++                  </p>
++                )}
++                {tenant.mapsUrl && (
++                  <a
++                    className="text-link"
++                    href={tenant.mapsUrl}
++                    target="_blank"
++                    rel="noreferrer noopener"
++                  >
++                    {lang === "ar" ? "افتح الموقع على الخريطة" : "Open the location in Maps"}
++                  </a>
++                )}
+                 <p className="field-hint">
+                   {translate(lang, "text_5892cee8d6")}
+                 </p>
+@@ -115,6 +130,12 @@ export function ClinicDirectory({
+             <bdi>{preview.doctorName}</bdi> ·{" "}
+             {translate(lang, "text_65a94475b0")}
+           </p>
++          {preview.address && <p className="field-hint"><bdi>{preview.address}</bdi></p>}
++          {preview.mapsUrl && (
++            <a className="text-link" href={preview.mapsUrl} target="_blank" rel="noreferrer noopener">
++              {lang === "ar" ? "الموقع على الخريطة" : "Location in Maps"}
++            </a>
++          )}
+           <BookingStepper lang={lang} config={getClinicConfig(preview.id)} />
+         </AccessibleDialog>
+       )}
+diff --git a/src/components/ClinicProfileScreen.tsx b/src/components/ClinicProfileScreen.tsx
+new file mode 100644
+index 0000000..6e0d536
+--- /dev/null
++++ b/src/components/ClinicProfileScreen.tsx
+@@ -0,0 +1,205 @@
++import { useEffect, useState } from "react";
++import {
++  ADDRESS_MAX,
++  OTHER_SPECIALTY,
++  SPECIALTIES,
++  SPECIALTY_CUSTOM_MAX,
++  clinicFactSheet,
++  clinicProfileError,
++  normalizeMapsUrl,
++  specialtyLabel,
++} from "../lib/clinicProfile";
++import { loadClinicProfile, pilotClinicId, pilotSubscribe, saveClinicProfile, type LoadedClinicProfile } from "../lib/pilotBackend";
++import "./pilot.css";
++
++/**
++ * The owner's edit screen for the clinic profile: the same facts the signup form asks for,
++ * editable afterwards, saved to the clinic document and the public listing in one write.
++ * The fact sheet at the bottom is the text the assistant is given, so the owner can see
++ * exactly what it knows.
++ */
++export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
++  const [profile, setProfile] = useState<LoadedClinicProfile | null>(null);
++  const [name, setName] = useState("");
++  const [doctorName, setDoctorName] = useState("");
++  const [phone, setPhone] = useState("");
++  const [specialtyId, setSpecialtyId] = useState("");
++  const [specialtyCustom, setSpecialtyCustom] = useState("");
++  const [address, setAddress] = useState("");
++  const [mapsUrl, setMapsUrl] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const [saved, setSaved] = useState("");
++
++  useEffect(() => {
++    // The clinic id is resolved when the session loads, so a direct visit to this route can
++    // arrive before it is known. Wait for it instead of showing "no clinic" too early.
++    let live = true;
++    let filled = false;
++    const attempt = async () => {
++      if (filled) return;
++      const id = pilotClinicId();
++      if (!id) return;
++      const loaded = await loadClinicProfile(id);
++      if (!live || !loaded || filled) return;
++      filled = true;
++      setProfile(loaded);
++      setName(loaded.name);
++      setDoctorName(loaded.doctorName);
++      setPhone(loaded.phone);
++      setSpecialtyId(loaded.specialtyId);
++      setSpecialtyCustom(loaded.specialtyCustom);
++      setAddress(loaded.address);
++      setMapsUrl(loaded.mapsUrl);
++    };
++    void attempt();
++    const unsubscribe = pilotSubscribe(() => {
++      void attempt();
++    });
++    return () => {
++      live = false;
++      unsubscribe();
++    };
++  }, []);
++
++  const submit = async (event: React.FormEvent) => {
++    event.preventDefault();
++    if (busy || !profile) return;
++    const input = { name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom };
++    const problem = clinicProfileError(input);
++    if (problem) {
++      setError(problem);
++      setSaved("");
++      return;
++    }
++    setBusy(true);
++    setError("");
++    setSaved("");
++    try {
++      await saveClinicProfile({ ...input, id: profile.id });
++      setSaved(profile.emailVerified ? "اتحفظ، والبطاقة العامة اتحدّثت." : "اتحفظ. البطاقة العامة هتظهر بعد تأكيد الإيميل.");
++      setProfile({ ...profile, ...input, listed: profile.listed || profile.emailVerified });
++    } catch {
++      setError("التغيير ما اتحفظش. راجع البيانات وحاول تاني.");
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  if (!profile && error) {
++    return (
++      <main className="portal-session-status" dir="rtl">
++        <p role="alert">{error}</p>
++        <button className="portal-button" type="button" onClick={onBack}>
++          رجوع
++        </button>
++      </main>
++    );
++  }
++  if (!profile) {
++    return (
++      <main className="portal-session-status" dir="rtl">
++        <p role="status">جاري تحميل بيانات العيادة...</p>
++      </main>
++    );
++  }
++
++  const factSheet = clinicFactSheet({ name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom });
++
++  return (
++    <main className="clinic-profile" dir="rtl" lang="ar">
++      <div className="clinic-profile-head">
++        <h1>بيانات العيادة</h1>
++        <button className="portal-button" type="button" onClick={onBack}>
++          رجوع
++        </button>
++      </div>
++      <p className="clinic-profile-sub">
++        البيانات دي هي اللي بتظهر للمرضى في الدليل، وهي نفس اللي بتوصل للمساعد عشان يجاوب على
++        أسئلة المكان. العنوان ولينك الخريطة لازم يكونوا صح.
++      </p>
++      <form className="auth-form clinic-request-form" onSubmit={submit} noValidate>
++        <label htmlFor="profile-name">اسم العيادة</label>
++        <div className="auth-input-wrap">
++          <input id="profile-name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
++        </div>
++        <label htmlFor="profile-doctor">اسم الدكتور</label>
++        <div className="auth-input-wrap">
++          <input id="profile-doctor" maxLength={100} value={doctorName} onChange={(e) => setDoctorName(e.target.value)} />
++        </div>
++        <label htmlFor="profile-specialty">التخصص</label>
++        <div className="auth-input-wrap">
++          <select id="profile-specialty" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
++            <option value="">اختار التخصص</option>
++            {SPECIALTIES.map((item) => (
++              <option key={item.id} value={item.id}>
++                {item.ar}
++              </option>
++            ))}
++          </select>
++        </div>
++        {specialtyId === OTHER_SPECIALTY && (
++          <>
++            <label htmlFor="profile-specialty-custom">اكتب تخصصك</label>
++            <div className="auth-input-wrap">
++              <input
++                id="profile-specialty-custom"
++                maxLength={SPECIALTY_CUSTOM_MAX}
++                value={specialtyCustom}
++                onChange={(e) => setSpecialtyCustom(e.target.value)}
++              />
++            </div>
++          </>
++        )}
++        <label htmlFor="profile-address">عنوان العيادة</label>
++        <div className="auth-input-wrap">
++          <input
++            id="profile-address"
++            maxLength={ADDRESS_MAX}
++            value={address}
++            onChange={(e) => setAddress(e.target.value)}
++          />
++        </div>
++        <label htmlFor="profile-maps">لينك العيادة على خرائط جوجل</label>
++        <div className="auth-input-wrap">
++          <input
++            id="profile-maps"
++            dir="ltr"
++            inputMode="url"
++            value={mapsUrl}
++            onChange={(e) => setMapsUrl(e.target.value)}
++            onBlur={() => {
++              const clean = normalizeMapsUrl(mapsUrl);
++              if (clean) setMapsUrl(clean);
++            }}
++            placeholder="https://maps.app.goo.gl/..."
++          />
++        </div>
++        <label htmlFor="profile-phone">رقم الموبايل</label>
++        <div className="auth-input-wrap">
++          <input id="profile-phone" type="tel" dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
++        </div>
++        {error && (
++          <div className="auth-alert" role="alert">
++            <p>{error}</p>
++          </div>
++        )}
++        {saved && (
++          <p className="clinic-profile-saved" role="status">
++            {saved}
++          </p>
++        )}
++        <button className="auth-submit" type="submit" disabled={busy}>
++          {busy ? "جارٍ الحفظ..." : "احفظ بيانات العيادة"}
++        </button>
++      </form>
++      <section className="clinic-profile-facts">
++        <h2>اللي المساعد هيقوله عن العيادة</h2>
++        <pre>{factSheet}</pre>
++        <p className="clinic-profile-sub">
++          التخصص المسجّل: {specialtyLabel(specialtyId, specialtyCustom, "ar") || "لسه مش متحدد"}
++        </p>
++      </section>
++    </main>
++  );
++}
+diff --git a/src/components/ClinicRequestScreen.tsx b/src/components/ClinicRequestScreen.tsx
+index f49ffe3..2e528f4 100644
+--- a/src/components/ClinicRequestScreen.tsx
++++ b/src/components/ClinicRequestScreen.tsx
+@@ -3,6 +3,14 @@ import type { FormEvent } from "react";
+ import { useEffect, useState } from "react";
+ import { AuthScreen } from "./AuthScreen";
+ import { createClinic, myClinicRequest } from "../lib/pilotBackend";
++import {
++  ADDRESS_MAX,
++  SPECIALTIES,
++  OTHER_SPECIALTY,
++  SPECIALTY_CUSTOM_MAX,
++  clinicProfileError,
++  normalizeMapsUrl,
++} from "../lib/clinicProfile";
+ import "./clinic-polish.css";
+ import "./pilot.css";
+ 
+@@ -19,6 +27,10 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
+   const [clinicName, setClinicName] = useState("");
+   const [doctorName, setDoctorName] = useState("");
+   const [phone, setPhone] = useState("");
++  const [specialtyId, setSpecialtyId] = useState("");
++  const [specialtyCustom, setSpecialtyCustom] = useState("");
++  const [address, setAddress] = useState("");
++  const [mapsUrl, setMapsUrl] = useState("");
+   const [busy, setBusy] = useState(false);
+   const [error, setError] = useState("");
+ 
+@@ -56,10 +68,31 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
+       setError("اكتب رقم موبايل مصري من ١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015، أو اكتبه بصيغة +20 أو 0020.");
+       return;
+     }
++    const profileError = clinicProfileError({
++      name: clinicName,
++      doctorName,
++      phone: mobile,
++      address,
++      mapsUrl,
++      specialtyId,
++      specialtyCustom,
++    });
++    if (profileError) {
++      setError(profileError);
++      return;
++    }
+     setBusy(true);
+     setError("");
+     try {
+-      await createClinic({ name: clinicName, doctorName, phone: mobile });
++      await createClinic({
++        name: clinicName,
++        doctorName,
++        phone: mobile,
++        address,
++        mapsUrl,
++        specialtyId,
++        specialtyCustom,
++      });
+       // No approval step: the clinic is live, this account is its doctor, so reload into
+       // the doctor portal with the new clinic resolved.
+       window.location.hash = "#/doctor";
+@@ -121,6 +154,65 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
+                 placeholder="د. أحمد سامي"
+               />
+             </div>
++            <label htmlFor="clinic-specialty">التخصص</label>
++            <div className="auth-input-wrap">
++              <select
++                id="clinic-specialty"
++                required
++                value={specialtyId}
++                onChange={(event) => setSpecialtyId(event.target.value)}
++              >
++                <option value="">اختار التخصص</option>
++                {SPECIALTIES.map((item) => (
++                  <option key={item.id} value={item.id}>
++                    {item.ar}
++                  </option>
++                ))}
++              </select>
++            </div>
++            {specialtyId === OTHER_SPECIALTY && (
++              <>
++                <label htmlFor="clinic-specialty-custom">اكتب تخصصك</label>
++                <div className="auth-input-wrap">
++                  <input
++                    id="clinic-specialty-custom"
++                    required
++                    maxLength={SPECIALTY_CUSTOM_MAX}
++                    value={specialtyCustom}
++                    onChange={(event) => setSpecialtyCustom(event.target.value)}
++                    placeholder="مثال: طب رياضي"
++                  />
++                </div>
++              </>
++            )}
++            <label htmlFor="clinic-address">عنوان العيادة</label>
++            <div className="auth-input-wrap">
++              <input
++                id="clinic-address"
++                required
++                maxLength={ADDRESS_MAX}
++                value={address}
++                onChange={(event) => setAddress(event.target.value)}
++                placeholder="مثال: ١٢ شارع التحرير، الدقي، الجيزة"
++              />
++            </div>
++            <label htmlFor="clinic-maps">لينك العيادة على خرائط جوجل</label>
++            <div className="auth-input-wrap">
++              <input
++                id="clinic-maps"
++                required
++                dir="ltr"
++                inputMode="url"
++                value={mapsUrl}
++                onChange={(event) => setMapsUrl(event.target.value)}
++                onBlur={() => {
++                  const clean = normalizeMapsUrl(mapsUrl);
++                  if (clean) setMapsUrl(clean);
++                }}
++                placeholder="https://maps.app.goo.gl/..."
++              />
++            </div>
++            <p className="auth-hint">افتح المكان على خرائط جوجل، اضغط مشاركة، والصق اللينك هنا.</p>
+             <label htmlFor="clinic-phone">رقم الموبايل</label>
+             <div className="auth-input-wrap">
+               <input
+diff --git a/src/components/PilotApp.tsx b/src/components/PilotApp.tsx
+index a2c1b15..6d3cc85 100644
+--- a/src/components/PilotApp.tsx
++++ b/src/components/PilotApp.tsx
+@@ -5,6 +5,7 @@ import { AuthScreen } from "./AuthScreen";
+ import { PilotNotice } from "./PilotNotice";
+ import { BillingPage } from "./BillingPage";
+ import { ClinicRequestScreen } from "./ClinicRequestScreen";
++import { ClinicProfileScreen } from "./ClinicProfileScreen";
+ import { AdminPortal } from "./AdminPortal";
+ import {
+   DoctorPortal,
+@@ -158,6 +159,14 @@ export function PilotApp() {
+         />
+       </>
+     );
++  if (route.startsWith("#/clinic/profile"))
++    return (
++      <>
++        <ThemeToggle />
++        {chrome}
++        <ClinicProfileScreen onBack={() => go("#/portals")} />
++      </>
++    );
+   if (route.startsWith("#/clinic/"))
+     return (
+       <>
+@@ -174,6 +183,11 @@ export function PilotApp() {
+           >
+             {currentUser ? "بوابتي" : "اختيار البوابة"}
+           </button>
++          {currentUser && (currentUser.role === "doctor" || currentUser.role === "admin") && (
++            <button className="portal-button" onClick={() => go("#/clinic/profile")}>
++              بيانات العيادة
++            </button>
++          )}
+         </nav>
+         <ClinicExperience
+           tenantLabel="عيادة التجربة الواحدة"
+diff --git a/src/components/pilot.css b/src/components/pilot.css
+index 877ee2c..98e921e 100644
+--- a/src/components/pilot.css
++++ b/src/components/pilot.css
+@@ -53,3 +53,15 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
+   margin-top: 10px;
+   justify-self: start;
+ }
++
++
++/* clinic profile screen */
++.clinic-profile { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
++.clinic-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
++.clinic-profile-head h1 { font-size: 1.4rem; margin: 0; }
++.clinic-profile-sub { color: #6b7280; font-size: 0.9rem; line-height: 1.7; margin: 8px 0 16px; }
++.clinic-profile-saved { color: #047857; font-size: 0.9rem; margin: 8px 0 0; }
++.clinic-profile-facts { margin-top: 32px; border-top: 1px solid rgba(0,0,0,0.08); padding-top: 16px; }
++.clinic-profile-facts h2 { font-size: 1rem; margin: 0 0 8px; }
++.clinic-profile-facts pre { direction: rtl; white-space: pre-wrap; background: rgba(0,0,0,0.03); padding: 12px; border-radius: 8px; font-size: 0.85rem; line-height: 1.8; }
++.auth-hint { color: #6b7280; font-size: 0.8rem; margin: -4px 0 12px; }
+diff --git a/src/lib/clinicProfile.ts b/src/lib/clinicProfile.ts
+new file mode 100644
+index 0000000..8fd28ee
+--- /dev/null
++++ b/src/lib/clinicProfile.ts
+@@ -0,0 +1,133 @@
++// The clinic profile fields that several screens share: the specialty list, the Google Maps
++// link check, the address cap, and the fact sheet the assistant reads.
++
++export type Language2 = "ar" | "en";
++
++export const ADDRESS_MAX = 200;
++export const SPECIALTY_CUSTOM_MAX = 100;
++
++/** Egyptian practice, the way clinics actually label themselves, Arabic first. */
++export const SPECIALTIES: { id: string; ar: string; en: string }[] = [
++  { id: "general-practice", ar: "طب عام", en: "General practice" },
++  { id: "family-medicine", ar: "طب الأسرة", en: "Family medicine" },
++  { id: "internal-medicine", ar: "باطنة", en: "Internal medicine" },
++  { id: "pediatrics", ar: "أطفال", en: "Pediatrics" },
++  { id: "cardiology", ar: "قلب", en: "Cardiology" },
++  { id: "dermatology", ar: "جلدية", en: "Dermatology" },
++  { id: "orthopedics", ar: "عظام", en: "Orthopedics" },
++  { id: "obstetrics-gynecology", ar: "نساء وتوليد", en: "Obstetrics and gynaecology" },
++  { id: "ophthalmology", ar: "عيون", en: "Ophthalmology" },
++  { id: "ent", ar: "أنف وأذن وحنجرة", en: "Ear, nose and throat" },
++  { id: "dentistry", ar: "أسنان", en: "Dentistry" },
++  { id: "neurology", ar: "مخ وأعصاب", en: "Neurology" },
++  { id: "psychiatry", ar: "طب نفسي", en: "Psychiatry" },
++  { id: "urology", ar: "مسالك بولية", en: "Urology" },
++  { id: "nephrology", ar: "كلى", en: "Nephrology" },
++  { id: "gastroenterology", ar: "جهاز هضمي وكبد", en: "Gastroenterology and hepatology" },
++  { id: "endocrinology", ar: "غدد صماء وسكر", en: "Endocrinology and diabetes" },
++  { id: "chest", ar: "صدر", en: "Chest and respiratory" },
++  { id: "rheumatology", ar: "روماتيزم", en: "Rheumatology" },
++  { id: "vascular-surgery", ar: "أوعية دموية", en: "Vascular surgery" },
++  { id: "general-surgery", ar: "جراحة عامة", en: "General surgery" },
++  { id: "neurosurgery", ar: "جراحة مخ وأعصاب", en: "Neurosurgery" },
++  { id: "plastic-surgery", ar: "تجميل", en: "Plastic surgery" },
++  { id: "oncology", ar: "أورام", en: "Oncology" },
++  { id: "hematology", ar: "دم", en: "Hematology" },
++  { id: "allergy-immunology", ar: "حساسية ومناعة", en: "Allergy and immunology" },
++  { id: "physical-therapy", ar: "علاج طبيعي", en: "Physiotherapy" },
++  { id: "speech-therapy", ar: "تخاطب", en: "Speech therapy" },
++  { id: "nutrition", ar: "تغذية", en: "Nutrition" },
++  { id: "andrology", ar: "ذكورة", en: "Andrology" },
++  { id: "geriatrics", ar: "مسنين", en: "Geriatrics" },
++  { id: "pain-management", ar: "علاج الألم", en: "Pain management" },
++  { id: "other", ar: "تخصص آخر", en: "Other specialty" },
++];
++
++export const OTHER_SPECIALTY = "other";
++
++export function specialtyById(id: string) {
++  return SPECIALTIES.find((s) => s.id === id) || null;
++}
++
++/** What to show for a clinic: the picked label, or the doctor's own words. */
++export function specialtyLabel(specialtyId: string, specialtyCustom: string, lang: Language2 = "ar"): string {
++  if (specialtyId === OTHER_SPECIALTY) return (specialtyCustom || "").trim();
++  const found = specialtyById(specialtyId);
++  return found ? (lang === "ar" ? found.ar : found.en) : (specialtyCustom || "").trim();
++}
++
++/**
++ * A Google Maps link, and nothing else. https only, on a Google Maps host, with a maps path.
++ * Returns the normalised URL, "" for empty input, or null when it is not a maps link.
++ */
++const MAPS_HOSTS = ["maps.app.goo.gl", "goo.gl", "maps.google.com", "google.com", "www.google.com", "google.com.eg", "www.google.com.eg"];
++
++export function normalizeMapsUrl(raw: string): string | null {
++  const text = (raw || "").trim();
++  if (!text) return "";
++  let url: URL;
++  try {
++    url = new URL(text);
++  } catch {
++    return null;
++  }
++  if (url.protocol !== "https:") return null;
++  const host = url.hostname.toLowerCase();
++  if (!MAPS_HOSTS.includes(host)) return null;
++  const path = url.pathname;
++  if (host === "maps.app.goo.gl") return path.length > 1 ? url.toString() : null;
++  if (host === "goo.gl") return path.startsWith("/maps") ? url.toString() : null;
++  return path.startsWith("/maps") ? url.toString() : null;
++}
++
++export type ClinicProfileInput = {
++  name: string;
++  doctorName: string;
++  phone: string;
++  address: string;
++  mapsUrl: string;
++  specialtyId: string;
++  specialtyCustom: string;
++  slotMinutes?: number;
++  openFrom?: string;
++  openTo?: string;
++};
++
++/** The one-line reason a profile cannot be saved, in Arabic, or "" when it is fine. */
++export function clinicProfileError(input: ClinicProfileInput): string {
++  if (!input.name.trim()) return "اكتب اسم العيادة.";
++  if (!input.doctorName.trim()) return "اكتب اسم الدكتور.";
++  if (!input.specialtyId) return "اختار التخصص من القايمة.";
++  if (input.specialtyId === OTHER_SPECIALTY && !input.specialtyCustom.trim())
++    return "اكتب التخصص بتاعك في الخانة.";
++  if (input.specialtyCustom.trim().length > SPECIALTY_CUSTOM_MAX) return "التخصص أطول من اللازم.";
++  if (!input.address.trim()) return "اكتب عنوان العيادة.";
++  if (input.address.trim().length > ADDRESS_MAX) return "العنوان أطول من اللازم.";
++  if (!input.mapsUrl.trim()) return "حط لينك العيادة على خرائط جوجل.";
++  if (normalizeMapsUrl(input.mapsUrl) === null) return "لينك الخرائط لازم يكون لينك خرائط جوجل بيبدأ بـ https.";
++  return "";
++}
++
++/**
++ * The clinic fact sheet: the block of plain text an assistant can be given so it answers with
++ * the clinic's real details instead of inventing them. The address and the map link are both
++ * here for that reason.
++ */
++export function clinicFactSheet(input: ClinicProfileInput, lang: Language2 = "ar"): string {
++  const lines: string[] = [];
++  const push = (label: string, value: string) => {
++    if (value && value.trim()) lines.push(`${label}: ${value.trim()}`);
++  };
++  push(lang === "ar" ? "العيادة" : "Clinic", input.name);
++  push(lang === "ar" ? "الدكتور" : "Doctor", input.doctorName);
++  push(lang === "ar" ? "التخصص" : "Specialty", specialtyLabel(input.specialtyId, input.specialtyCustom, lang));
++  push(lang === "ar" ? "العنوان" : "Address", input.address);
++  const maps = normalizeMapsUrl(input.mapsUrl);
++  push(lang === "ar" ? "الخريطة" : "Map", maps || "");
++  push(lang === "ar" ? "الموبايل" : "Mobile", input.phone);
++  if (input.openFrom && input.openTo) {
++    const slot = input.slotMinutes ? (lang === "ar" ? ` (مدة الكشف ${input.slotMinutes} دقيقة)` : ` (${input.slotMinutes} min per visit)`) : "";
++    push(lang === "ar" ? "المواعيد" : "Hours", `${input.openFrom} - ${input.openTo}${slot}`);
++  }
++  return lines.join("\n");
++}
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index cc3fa17..6e34ef1 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -3,6 +3,7 @@ import {onAuthStateChanged} from 'firebase/auth';
+ import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+ import {auth,db} from './firebase';
+ import type {MvpBooking} from './devSync';
++import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
+ export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
+ export const DEFAULT_CLINIC = 'pilot-clinic-1';
+ const REQUEST_KEY = 'ayadati.clinicRequest';
+@@ -212,35 +213,44 @@ export async function listClinics():Promise<PendingClinic[]>{
+ // One approval: the clinic goes active, the owner becomes its doctor, and the owner's
+ // account gets the pointer the app resolves its clinic and role from. Also the public
+ // directory entry a visitor searches.
+-export async function approveClinic(clinic:PendingClinic,specialty=''){
++export async function approveClinic(clinic:PendingClinic,specialtyId='other',specialtyCustom='',address='',mapsUrl=''){
+  return pilotAction(async()=>{
+   const admin=auth.currentUser;if(!admin)throw Error('Sign in first');
+   const phone=normalizeEgyptianMobile(clinic.phone);
+   if(!phone)throw Error('Phone must be an Egyptian mobile');
+   const now=Date.now();
+   const batch=writeBatch(db);
+-  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,specialty,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
++  const maps=normalizeMapsUrl(mapsUrl)||'';
++  const custom=specialtyId==='other'?specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
++  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
+   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
+   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
+-  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,specialty,address:'',phone,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
++  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+   await batch.commit();
+  });
+ }
+-export async function listDirectory():Promise<{id:string;name:string;specialty:string;address:string;phone:string}[]>{
++export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string};
++export async function listDirectory():Promise<DirectoryEntry[]>{
+  try{
+   const snap=await getDocs(collection(db,'clinicDirectory'));
+-  return snap.docs.map(d=>{const x=d.data();return{id:String(x.id||d.id),name:String(x.name||''),specialty:String(x.specialty||''),address:String(x.address||''),phone:String(x.phone||'')};});
++  return snap.docs.map(d=>{const x=d.data();return{
++   id:String(x.id||d.id),name:String(x.name||''),
++   specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
++   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
++  };});
+  }catch{return [];}
+ }
+ 
+ // A doctor signs up a clinic and starts working in it immediately: the clinic is active, the
+ // owner is its doctor, and the account pointer is written in the same batch. No approval step,
+ // no waiting for a human. The public listing is a separate step (publishDirectory).
+-export async function createClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
++export async function createClinic(input:ClinicProfileInput):Promise<string>{
+  const user=auth.currentUser;
+  if(!user||user.isAnonymous)throw Error('Sign in first');
+  const phone=normalizeEgyptianMobile(input.phone);
+  if(!phone)throw Error('Phone must be an Egyptian mobile');
++ const maps=normalizeMapsUrl(input.mapsUrl);
++ if(maps===null)throw Error('The map link must be a Google Maps https link');
+  const id=`clinic-${user.uid.slice(0,10).toLowerCase()}`;
+  const now=Date.now();
+  const batch=writeBatch(db);
+@@ -248,6 +258,10 @@ export async function createClinic(input:{name:string;doctorName:string;phone:st
+   id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
+   phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
+   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
++  address:input.address.trim().slice(0,ADDRESS_MAX),
++  mapsUrl:maps,
++  specialtyId:input.specialtyId,
++  specialtyCustom:input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'',
+  });
+  batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
+  batch.set(doc(db,`users/${user.uid}`),{clinicId:id,role:'doctor',updatedAt:now});
+@@ -255,26 +269,74 @@ export async function createClinic(input:{name:string;doctorName:string;phone:st
+  window.localStorage.setItem(REQUEST_KEY,id);
+  return id;
+ }
+-// The public listing, and the one check that guards it: a confirmed email on the account.
+-// The portal never waits for this; only the directory entry does.
+-export const emailVerified=()=>!!auth.currentUser?.emailVerified;
+-export async function publishDirectory(input:{specialty?:string;address?:string}):Promise<void>{
++
++/** What the owner's edit screen loads: the clinic document plus whether it is listed. */
++export type LoadedClinicProfile = ClinicProfileInput & {id:string;status:string;listed:boolean;emailVerified:boolean};
++
++export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicProfile|null>{
++ const snap=await getDoc(doc(db,`clinics/${clinicId}`));
++ if(!snap.exists())return null;
++ const c=snap.data() as Record<string,unknown>;
++ let listed=false;
++ try{ listed=(await getDoc(doc(db,`clinicDirectory/${clinicId}`))).exists(); }catch{ listed=false; }
++ return {
++  id:clinicId,
++  name:String(c.name||''),
++  doctorName:String(c.doctorName||''),
++  phone:String(c.phone||''),
++  address:String(c.address||''),
++  mapsUrl:String(c.mapsUrl||''),
++  specialtyId:String(c.specialtyId||''),
++  specialtyCustom:String(c.specialtyCustom||''),
++  slotMinutes:Number(c.slotMinutes||20),
++  openFrom:String(c.openFrom||'09:00'),
++  openTo:String(c.openTo||'17:00'),
++  status:String(c.status||'active'),
++  listed,
++  emailVerified:!!auth.currentUser?.emailVerified,
++ };
++}
++
++/**
++ * The owner saves their clinic: the clinic document always, and the public listing in the same
++ * batch once the account has a confirmed email. One save, so the card a patient sees and the
++ * facts the rest of the app uses cannot drift apart.
++ */
++export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<void>{
+  return pilotAction(async()=>{
+   const user=auth.currentUser;if(!user)throw Error('Sign in first');
+-  if(!user.emailVerified)throw Error('Confirm your email first');
+-  const snap=await getDoc(doc(db,`clinics/${clinicId}`));
+-  if(!snap.exists())throw Error('No clinic');
+-  const c=snap.data();
+-  const phone=normalizeEgyptianMobile(String(c.phone||''));
++  const phone=normalizeEgyptianMobile(input.phone);
+   if(!phone)throw Error('Phone must be an Egyptian mobile');
++  const maps=normalizeMapsUrl(input.mapsUrl);
++  if(maps===null)throw Error('The map link must be a Google Maps https link');
++  const snap=await getDoc(doc(db,`clinics/${input.id}`));
++  if(!snap.exists())throw Error('No clinic');
++  const c=snap.data() as Record<string,unknown>;
++  if(String(c.ownerUid||'')!==user.uid)throw Error('Not your clinic');
+   const now=Date.now();
+-  await setDoc(doc(db,`clinicDirectory/${clinicId}`),{
+-   id:clinicId,name:String(c.name||''),specialty:(input.specialty||'').slice(0,100),
+-   address:(input.address||'').slice(0,200),phone,updatedAt:now,
+-   slotMinutes:Number(c.slotMinutes)||20,openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
++  const name=input.name.trim().slice(0,100);
++  const doctorName=input.doctorName.trim().slice(0,100);
++  const address=input.address.trim().slice(0,ADDRESS_MAX);
++  const specialtyCustom=input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
++  const batch=writeBatch(db);
++  batch.update(doc(db,`clinics/${input.id}`),{
++   name,doctorName,phone,address,mapsUrl:maps,specialtyId:input.specialtyId,specialtyCustom,updatedAt:now,
+   });
++  if(user.emailVerified && String(c.status||'')==='active'){
++   batch.set(doc(db,`clinicDirectory/${input.id}`),{
++    id:input.id,name,phone,address,mapsUrl:maps,
++    specialtyId:input.specialtyId,specialtyCustom,
++    slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
++    updatedAt:now,
++   });
++  }
++  await batch.commit();
+  });
+ }
++
++// Whether the account has a confirmed email, which is what the public listing needs.
++export const emailVerified=()=>!!auth.currentUser?.emailVerified;
++
+ // Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
+ // Suspending takes the public listing with it in the same write, because the rules refuse
+ // a clinic that is not active keeping a directory entry. Reactivating does not put the
+-- 
+2.34.1
+

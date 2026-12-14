@@ -1,0 +1,194 @@
+From ba77ab9fddfefa73ddfc49582615f967671aab70 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 16:55:23 +0200
+Subject: [PATCH] Clinic thread rules: per-clinic and per-patient boundary, no
+ forged assistant, append-only (21 probes)
+
+---
+ firestore.rules                 | 76 +++++++++++++++++++++++++++++
+ qa/pilot/probe-thread-rules.mjs | 86 +++++++++++++++++++++++++++++++++
+ 2 files changed, 162 insertions(+)
+ create mode 100644 qa/pilot/probe-thread-rules.mjs
+
+diff --git a/firestore.rules b/firestore.rules
+index 399bf35..7514985 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -379,6 +379,82 @@ service cloud.firestore {
+       allow delete: if false;
+     }
+ 
++    // ---------- clinic threads: one conversation per patient per clinic ----------
++    // The thread id is the patient's uid, so a patient can only ever name their own thread.
++    // Everything sits under clinics/{c}, so the boundary is the same membership check the
++    // bookings use: staff(c) can read their clinic's threads and nothing from another clinic.
++    function threadPath(c, t) {
++      return /databases/$(database)/documents/clinics/$(c)/threads/$(t);
++    }
++    function validThread(d, c, t) {
++      return d.keys().hasOnly(['patientUid', 'clinicId', 'patientName', 'status',
++                               'createdAt', 'updatedAt', 'lastMessageAt'])
++        && d.keys().hasAll(['patientUid', 'clinicId', 'patientName', 'status',
++                            'createdAt', 'updatedAt', 'lastMessageAt'])
++        && d.patientUid == t
++        && d.clinicId == c
++        && d.patientName is string && d.patientName.size() > 0 && d.patientName.size() <= 100
++        && d.status in ['open', 'closed']
++        && d.createdAt is int && d.updatedAt is int && d.lastMessageAt is int;
++    }
++    function validMessage(d, c, t, m) {
++      return d.keys().hasOnly(['id', 'threadId', 'clinicId', 'senderRole', 'senderUid',
++                               'body', 'createdAt', 'readAt'])
++        && d.keys().hasAll(['id', 'threadId', 'clinicId', 'senderRole', 'senderUid',
++                            'body', 'createdAt', 'readAt'])
++        && d.id == m
++        && d.threadId == t
++        && d.clinicId == c
++        && d.senderRole in ['patient', 'clinic', 'assistant']
++        && d.senderUid is string && d.senderUid.size() <= 128
++        && d.body is string && d.body.size() > 0 && d.body.size() <= 2000
++        && d.createdAt is int
++        && (d.readAt == null || (d.readAt is int && d.readAt >= d.createdAt));
++    }
++
++    match /clinics/{c}/threads/{t} {
++      allow get: if signed() && (t == request.auth.uid || staff(c) || isAdmin());
++      // A patient lists only threads whose patientUid is their own, which is a query they
++      // have to constrain; staff list their clinic's threads.
++      allow list: if signed() && (staff(c) || isAdmin()
++        || resource.data.patientUid == request.auth.uid);
++      allow create: if signed()
++        && t == request.auth.uid
++        && clinicOpen(c)
++        && validThread(request.resource.data, c, t);
++      allow update: if signed()
++        && (t == request.auth.uid || staff(c) || isAdmin())
++        && validThread(request.resource.data, c, t)
++        && request.resource.data.patientUid == resource.data.patientUid
++        && request.resource.data.createdAt == resource.data.createdAt;
++      // A medical conversation is never deleted.
++      allow delete: if false;
++
++      match /messages/{m} {
++        allow get, list: if signed() && (t == request.auth.uid || staff(c) || isAdmin());
++        // A patient writes only as themselves, clinic staff only as the clinic. 'assistant'
++        // is written with server credentials, which bypass these rules, so a client cannot
++        // forge an assistant message the clinic would trust.
++        allow create: if signed()
++          && validMessage(request.resource.data, c, t, m)
++          && exists(threadPath(c, t))
++          && get(threadPath(c, t)).data.patientUid == t
++          && (
++            (t == request.auth.uid
++              && request.resource.data.senderRole == 'patient'
++              && request.resource.data.senderUid == request.auth.uid)
++            || (staff(c)
++              && request.resource.data.senderRole == 'clinic'
++              && request.resource.data.senderUid == request.auth.uid)
++          );
++        // Read receipts only: the words are never edited.
++        allow update: if signed()
++          && (t == request.auth.uid || staff(c))
++          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
++        allow delete: if false;
++      }
++    }
++
+     // One document per taken slot. Creating it is what makes double booking impossible.
+     // A slot used to carry the uid of the patient who took it, and any signed-in account could
+     // list every clinic's slots, so an account id could be tied to an appointment time. The
+diff --git a/qa/pilot/probe-thread-rules.mjs b/qa/pilot/probe-thread-rules.mjs
+new file mode 100644
+index 0000000..757d17b
+--- /dev/null
++++ b/qa/pilot/probe-thread-rules.mjs
+@@ -0,0 +1,86 @@
++// Probes for the clinic-thread rules: the two boundaries (clinic vs clinic, patient vs patient),
++// forged assistant messages, and the append-only guarantee.
++import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
++import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where } from "firebase/firestore";
++import { readFileSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++
++const PATIENT = "patient-a";
++const OTHER = "patient-b";
++const DOC_NILE = "staff-nile";
++const DOC_OTHER = "staff-other";
++
++await env.withSecurityRulesDisabled(async (c) => {
++  const f = c.firestore();
++  await setDoc(doc(f, "clinics/clinic-nile"), {
++    id: "clinic-nile", name: "عيادة النيل", doctorName: "أحمد سامي", phone: "+201000000001",
++    status: "active", ownerUid: DOC_NILE, createdAt: 1, updatedAt: 1,
++  });
++  await setDoc(doc(f, "clinics/clinic-other"), {
++    id: "clinic-other", name: "عيادة تانية", doctorName: "سامي أحمد", phone: "+201000000002",
++    status: "active", ownerUid: DOC_OTHER, createdAt: 1, updatedAt: 1,
++  });
++  await setDoc(doc(f, "clinics/clinic-nile/members/staff-nile"), { role: "doctor", createdAt: 1 });
++  await setDoc(doc(f, "clinics/clinic-other/members/staff-other"), { role: "doctor", createdAt: 1 });
++});
++
++const as = (uid) => env.authenticatedContext(uid).firestore();
++const thread = (c, t, patientName = "منى عبد الرحمن") => ({
++  patientUid: t, clinicId: c, patientName, status: "open",
++  createdAt: 1000, updatedAt: 1000, lastMessageAt: 1000,
++});
++const message = (c, t, id, senderRole, senderUid, body = "السلام عليكم") => ({
++  id, threadId: t, clinicId: c, senderRole, senderUid, body, createdAt: 2000, readAt: null,
++});
++
++const results = [];
++const check = async (label, promise, shouldPass) => {
++  try {
++    if (shouldPass) await assertSucceeds(promise); else await assertFails(promise);
++    results.push(`ok   ${label}`);
++  } catch (e) {
++    results.push(`FAIL ${label} :: ${String(e).slice(0, 120)}`);
++  }
++};
++
++// the patient opens a thread with the clinic
++await check("patient creates own thread", setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT), thread("clinic-nile", PATIENT)), true);
++await check("patient sends a message", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m1`), message("clinic-nile", PATIENT, "m1", "patient", PATIENT)), true);
++await check("clinic replies", setDoc(doc(as(DOC_NILE), `clinics/clinic-nile/threads/${PATIENT}/messages/m2`), message("clinic-nile", PATIENT, "m2", "clinic", DOC_NILE, "وعليكم السلام")), true);
++
++// boundary 1: another clinic
++await check("other clinic reads the thread", getDoc(doc(as(DOC_OTHER), "clinics/clinic-nile/threads/" + PATIENT)), false);
++await check("other clinic reads the messages", getDocs(collection(as(DOC_OTHER), `clinics/clinic-nile/threads/${PATIENT}/messages`)), false);
++await check("other clinic writes in the thread", setDoc(doc(as(DOC_OTHER), `clinics/clinic-nile/threads/${PATIENT}/messages/m3`), message("clinic-nile", PATIENT, "m3", "clinic", DOC_OTHER)), false);
++
++// boundary 2: another patient
++await check("other patient reads the thread", getDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + PATIENT)), false);
++await check("other patient writes in the thread", setDoc(doc(as(OTHER), `clinics/clinic-nile/threads/${PATIENT}/messages/m4`), message("clinic-nile", PATIENT, "m4", "patient", OTHER)), false);
++await check("other patient opens a thread named after themselves", setDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + OTHER), thread("clinic-nile", OTHER, "سيد إبراهيم")), true);
++
++// the patient lists only their own threads
++await check("patient lists own threads", getDocs(query(collection(as(PATIENT), "clinics/clinic-nile/threads"), where("patientUid", "==", PATIENT))), true);
++await check("patient lists every thread", getDocs(collection(as(PATIENT), "clinics/clinic-nile/threads")), false);
++await check("clinic lists its threads", getDocs(collection(as(DOC_NILE), "clinics/clinic-nile/threads")), true);
++
++// forgery and edits
++await check("patient writes as the clinic", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m5`), message("clinic-nile", PATIENT, "m5", "clinic", PATIENT)), false);
++await check("patient writes as the assistant", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m6`), message("clinic-nile", PATIENT, "m6", "assistant", PATIENT)), false);
++await check("clinic writes as the assistant", setDoc(doc(as(DOC_NILE), `clinics/clinic-nile/threads/${PATIENT}/messages/m7`), message("clinic-nile", PATIENT, "m7", "assistant", DOC_NILE)), false);
++await check("patient edits the words", updateDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m1`), { body: "كلام تاني" }), false);
++await check("clinic marks a message read", updateDoc(doc(as(DOC_NILE), `clinics/clinic-nile/threads/${PATIENT}/messages/m1`), { readAt: 3000 }), true);
++await check("patient deletes a message", deleteDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m1`)), false);
++await check("clinic deletes the thread", deleteDoc(doc(as(DOC_NILE), "clinics/clinic-nile/threads/" + PATIENT)), false);
++
++// an empty message and an oversized one
++await check("empty message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m8`), message("clinic-nile", PATIENT, "m8", "patient", PATIENT, "")), false);
++await check("3000-char message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m9`), message("clinic-nile", PATIENT, "m9", "patient", PATIENT, "ا".repeat(3000))), false);
++
++console.log(results.join("\n"));
++console.log(`SUMMARY: ${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
++await env.cleanup();
+-- 
+2.34.1
+

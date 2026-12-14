@@ -1,0 +1,13 @@
+import { chromium } from "playwright";
+const FILE = process.env.RENDER_FILE || "/downloads/index-feedback.html";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push(e.message.slice(0, 140)));
+await p.goto("http://127.0.0.1:5055/" + FILE.split("/").pop() + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(5000);
+const t = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("RENDERS", t.includes("اختار بوابتك") || t.includes("مريض جديد"), "| BROKEN", t.includes("تعذّر فتح الصفحة"));
+console.log("ERRS", JSON.stringify(errs.slice(0, 3)));
+await b.close();

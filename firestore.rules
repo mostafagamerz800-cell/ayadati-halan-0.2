@@ -640,7 +640,13 @@ service cloud.firestore {
           && d.active is bool;
       }
       allow get, list: if signed();
-      allow create, update: if signed() && (ownerOf(c) || isAdmin()) && validDoctor(request.resource.data);
+      // The owner's own doctor document is written in the same batch that creates the clinic,
+      // so creation has to look at the clinic as it will be after the write.
+      allow create: if signed()
+        && (ownerOf(c) || isAdmin()
+            || getAfter(clinicPath(c)).data.ownerUid == request.auth.uid)
+        && validDoctor(request.resource.data);
+      allow update: if signed() && (ownerOf(c) || isAdmin()) && validDoctor(request.resource.data);
       allow delete: if signed() && (ownerOf(c) || isAdmin());
     }
 

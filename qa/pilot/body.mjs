@@ -1,0 +1,10 @@
+import { chromium } from "playwright";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs=[]; p.on("pageerror",e=>errs.push(e.message.slice(0,150)));
+await p.goto("https://mostafagamerz800-cell.github.io/ayadati-preview/#/portals", { waitUntil: "load" });
+await p.waitForTimeout(6000);
+console.log("BODY", (await p.locator("body").innerText()).replace(/\s+/g," ").slice(0,240));
+console.log("ERRS", JSON.stringify(errs));
+await b.close();

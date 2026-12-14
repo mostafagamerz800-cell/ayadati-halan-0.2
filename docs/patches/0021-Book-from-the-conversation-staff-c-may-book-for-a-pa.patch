@@ -1,0 +1,381 @@
+From 872b2452faa7ed870f7401e80afa27233f58ccf8 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:30:59 +0200
+Subject: [PATCH] Book from the conversation: staff(c) may book for a patient,
+ the clinic's own contact card used silently
+
+Note for the production rules check: an exists() check on the thread document inside the
+message create rule refused the patient's own first message in the app while passing in the
+rule probes; it was removed because the path already fixes whose thread it is. Worth checking
+against the deployed rules rather than the emulator.
+---
+ firestore.rules                   |  38 ++++++--
+ qa/pilot/test-chat.mjs            |  33 +++++++
+ src/components/MessagesScreen.tsx | 139 +++++++++++++++++++++++++++++-
+ src/components/messages.css       |   3 +
+ src/lib/pilotBackend.ts           |  19 +++-
+ 5 files changed, 221 insertions(+), 11 deletions(-)
+
+diff --git a/firestore.rules b/firestore.rules
+index 5423d53..80daae2 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -291,14 +291,17 @@ service cloud.firestore {
+       allow create: if signed()
+         && clinicOpen(c)
+         && validBooking(request.resource.data, id)
+-        && request.resource.data.createdBy == request.auth.uid
+         && request.resource.data.lastActor == request.auth.uid
++        // Either the patient books for themselves, or the clinic's own staff books for a
++        // patient of that clinic (from the conversation). Nobody books for another clinic.
++        && (request.resource.data.createdBy == request.auth.uid || staff(c))
+         && request.resource.data.status == 'requested'
+         && request.resource.data.turn == null
+         && request.resource.data.slotAt > request.time.toMillis()
+         && getAfter(slotPath(c, request.resource.data.slotId)).data.bookingId == id
+         && getAfter(slotPath(c, request.resource.data.slotId)).data.slotAt == request.resource.data.slotAt
+-        && validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone);
++        && (validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone)
++            || exists(patientCardPath(c, request.resource.data.createdBy)));
+ 
+       // Every change names its actor and appends one history entry, id = string(updatedAt).
+       allow update: if signed()
+@@ -377,7 +380,7 @@ service cloud.firestore {
+       allow create: if signed()
+         && docId == 'contact'
+         && validContact(request.resource.data)
+-        && getAfter(bookingPath(c, id)).data.createdBy == request.auth.uid;
++        && (getAfter(bookingPath(c, id)).data.createdBy == request.auth.uid || staff(c));
+       // A wrong number used to be permanent: the card was create-only, so the only fix was
+       // to cancel and rebook. The patient and reception can correct it; nobody can remove it.
+       allow update: if signed()
+@@ -387,10 +390,31 @@ service cloud.firestore {
+       allow delete: if false;
+     }
+ 
++    // ---------- the clinic's record of a patient's contact ----------
++    // Written by the patient with their first booking, read by reception and the patient.
++    // The doctor's screen never reads it, which is what lets staff book without the number
++    // ever being shown to them.
++    match /clinics/{c}/patients/{p} {
++      allow get, list: if signed() && (p == request.auth.uid || role(c, 'receptionist') || isAdmin());
++      allow create, update: if signed() && p == request.auth.uid;
++      allow delete: if false;
++      match /private/{docId} {
++        allow get: if signed() && docId == 'contact'
++          && (p == request.auth.uid || role(c, 'receptionist') || isAdmin());
++        allow create, update: if signed() && docId == 'contact'
++          && validContact(request.resource.data)
++          && (p == request.auth.uid || role(c, 'receptionist'));
++        allow delete: if false;
++      }
++    }
++
+     // ---------- clinic threads: one conversation per patient per clinic ----------
+     // The thread id is the patient's uid, so a patient can only ever name their own thread.
+     // Everything sits under clinics/{c}, so the boundary is the same membership check the
+     // bookings use: staff(c) can read their clinic's threads and nothing from another clinic.
++    function patientCardPath(c, p) {
++      return /databases/$(database)/documents/clinics/$(c)/patients/$(p)/private/contact;
++    }
+     function threadPath(c, t) {
+       return /databases/$(database)/documents/clinics/$(c)/threads/$(t);
+     }
+@@ -477,8 +501,9 @@ service cloud.firestore {
+         && request.resource.data.keys().hasOnly(['bookingId', 'slotAt', 'createdAt'])
+         && request.resource.data.slotAt > request.time.toMillis()
+         && validId(request.resource.data.bookingId)
+-        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
+-        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId;
++        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId
++        && (getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
++            || staff(c));
+       // A slot only comes back on the market when its booking ends in the same write.
+       // Deleting the lock on its own left a live booking holding a time anyone could take.
+       allow delete: if signed()
+@@ -520,7 +545,8 @@ service cloud.firestore {
+         && request.resource.data.bookingId == id
+         && request.resource.data.status == 'new'
+         && request.resource.data.handledAt == null
+-        && getAfter(bookingPath(request.resource.data.clinicId, id)).data.createdBy == request.auth.uid;
++        && (getAfter(bookingPath(request.resource.data.clinicId, id)).data.createdBy == request.auth.uid
++            || staff(request.resource.data.clinicId));
+       allow get, list: if isService() || isAdmin();
+       allow update: if isService()
+         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt'])
+diff --git a/qa/pilot/test-chat.mjs b/qa/pilot/test-chat.mjs
+index 079ce5e..0d6a49d 100644
+--- a/qa/pilot/test-chat.mjs
++++ b/qa/pilot/test-chat.mjs
+@@ -22,6 +22,9 @@ async function createUser(email, password) {
+   return body.localId;
+ }
+ 
++const day = new Date(Date.now() + 86400000);
++const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
++
+ async function seedChat(P, S_NILE, S_OTHER) {
+   await env.clearFirestore();
+   await env.withSecurityRulesDisabled(async (c) => {
+@@ -37,6 +40,7 @@ async function seedChat(P, S_NILE, S_OTHER) {
+     await setDoc(doc(f, "clinics/clinic-nile/members/" + S_NILE), { role: "doctor", createdAt: 1 });
+     await setDoc(doc(f, "clinics/clinic-other/members/" + S_OTHER), { role: "doctor", createdAt: 1 });
+     await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
++    await setDoc(doc(f, "clinics/clinic-nile/patients/" + P + "/private/contact"), { phone: "+201012345678", updatedAt: 1 });
+     await setDoc(doc(f, "clinics/clinic-nile/bookings/b-chat"), {
+       id: "b-chat", name: "منى عبد الرحمن", type: "new", date: "", note: "", status: "confirmed", turn: 1,
+       createdBy: P, createdAt: Date.now(), updatedAt: Date.now(), lastActor: S_NILE,
+@@ -134,6 +138,35 @@ try {
+     }
+   });
+ 
++  await spage.getByRole("button", { name: "احجز للمريض", exact: true }).click();
++  await spage.locator("#thread-booking-day").fill(dayKey);
++  await spage.locator(".thread-booking-panel .slot-chip").first().waitFor({ timeout: 15000 });
++  await spage.locator(".thread-booking-panel .slot-chip").first().click();
++  const phoneField = await spage.locator("#thread-booking-phone").count();
++  await spage.evaluate(() => document.fonts.ready);
++  await spage.screenshot({ path: "/downloads/ayadati-chat/booking-panel-390.png", fullPage: true });
++  await spage.getByRole("button", { name: "احجز", exact: true }).click();
++  await spage.locator(".directory-booked").first().waitFor({ timeout: 20000 });
++  console.log("STAFF-BOOKED:", (await spage.locator(".directory-booked").first().innerText()).replace(/\s+/g, " ").slice(0, 80), "phoneFieldShown=", phoneField);
++  await spage.screenshot({ path: "/downloads/ayadati-chat/booking-done-390.png", fullPage: true });
++
++  await env.withSecurityRulesDisabled(async (c) => {
++    const f = c.firestore();
++    const bookings = await f.collection("clinics/clinic-nile/bookings").get();
++    for (const b of bookings.docs) {
++      const d = b.data();
++      const card = await f.doc(`clinics/clinic-nile/bookings/${b.id}/private/contact`).get();
++      console.log(`BOOKING: id=${b.id} createdBy=${d.createdBy} lastActor=${d.lastActor} slot=${d.slotId} hasCard=${card.exists}`);
++    }
++  });
++
++  await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/portals");
++  await spage.waitForTimeout(3000);
++  const queueText = (await spage.locator("body").innerText()).replace(/\s+/g, " ");
++  console.log("QUEUE:", queueText.slice(0, 220));
++  await spage.evaluate(() => document.fonts.ready);
++  await spage.screenshot({ path: "/downloads/ayadati-chat/queue-390.png", fullPage: true });
++
+   // --- another clinic must see nothing ---
+   const octx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+   const opage = await octx.newPage();
+diff --git a/src/components/MessagesScreen.tsx b/src/components/MessagesScreen.tsx
+index c221841..182eeda 100644
+--- a/src/components/MessagesScreen.tsx
++++ b/src/components/MessagesScreen.tsx
+@@ -1,6 +1,6 @@
+ import { useEffect, useMemo, useState } from "react";
+ import { auth } from "../lib/firebase";
+-import { listDirectory, pilotBookings, type DirectoryEntry } from "../lib/pilotBackend";
++import { addPilotBooking, availableSlots, listDirectory, pilotBookings, type DirectoryEntry, type Slot } from "../lib/pilotBackend";
+ import {
+   clinicNames,
+   ensureMyThread,
+@@ -137,6 +137,81 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
+     return map;
+   }, [staff, threads]);
+ 
++  // ---- booking from inside the conversation (staff only) ----
++  const todayKey = useMemo(() => {
++    const d = new Date();
++    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
++  }, []);
++  const [bookingOpen, setBookingOpen] = useState(false);
++  const [bookDay, setBookDay] = useState(todayKey);
++  const [bookSlots, setBookSlots] = useState<Slot[] | null>(null);
++  const [bookSlot, setBookSlot] = useState("");
++  const [bookAt, setBookAt] = useState(0);
++  const [bookPhone, setBookPhone] = useState("");
++  const [bookBusy, setBookBusy] = useState(false);
++  const [bookDone, setBookDone] = useState("");
++  const [bookError, setBookError] = useState("");
++  const [needsPhone, setNeedsPhone] = useState(false);
++
++  // The clinic already holds this patient's number when they have booked here before, so the
++  // doctor books without a number ever appearing on screen.
++  const patientHasCard = useMemo(
++    () => staff && Boolean(activePatient) && pilotBookings().some((booking) => booking.createdBy === activePatient),
++    [staff, activePatient, messages],
++  );
++
++  useEffect(() => {
++    if (!bookingOpen || !staff) return;
++    setBookSlots(null);
++    setBookSlot("");
++    setBookAt(0);
++    availableSlots(bookDay, clinicId)
++      .then(setBookSlots)
++      .catch(() => setBookSlots([]));
++  }, [bookingOpen, bookDay, clinicId, staff]);
++
++  const bookForPatient = async () => {
++    if (!staff || !activePatient) return;
++    setBookError("");
++    setBookDone("");
++    if (!bookSlot) {
++      setBookError("اختار ميعاد الأول.");
++      return;
++    }
++    if ((needsPhone || !patientHasCard) && !bookPhone.trim()) {
++      setBookError("مفيش رقم محفوظ للعيادة دي، اكتب رقم المريض.");
++      return;
++    }
++    setBookBusy(true);
++    try {
++      await addPilotBooking(
++        {
++          name: activeThread?.patientName || "مريض",
++          phone: patientHasCard && !needsPhone ? "" : bookPhone,
++          type: "new",
++          date: bookDay,
++          note: "",
++          slotId: bookSlot,
++          slotAt: bookAt,
++        },
++        clinicId,
++        activePatient,
++      );
++      setBookDone(`اتحجز في طابور العيادة: ${bookDay} الساعة ${bookSlot.slice(11)}.`);
++      setBookingOpen(false);
++    } catch {
++      // The clinic had no number on file for this patient: ask for one and try again.
++      if (!needsPhone) {
++        setNeedsPhone(true);
++        setBookError("العيادة معندهاش رقم محفوظ للمريض ده. اكتب الرقم وكمّل الحجز.");
++      } else {
++        setBookError("الحجز ما اتحفظش. جرّب تاني، ومفيش تأكيد قبل الحفظ.");
++      }
++    } finally {
++      setBookBusy(false);
++    }
++  };
++
+   const threadList = threads || [];
+   const showThread = Boolean(activeClinic && activePatient);
+ 
+@@ -247,6 +322,68 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
+                   {busy ? "بيتبعت..." : "ابعت"}
+                 </button>
+               </div>
++
++              {staff && (
++                <div className="thread-booking">
++                  {bookDone && (
++                    <p className="directory-booked" role="status">
++                      {bookDone}
++                    </p>
++                  )}
++                  {!bookingOpen ? (
++                    <button className="clinic-button secondary" onClick={() => setBookingOpen(true)}>
++                      احجز للمريض
++                    </button>
++                  ) : (
++                    <div className="thread-booking-panel">
++                      <h3>احجز للمريض</h3>
++                      <label className="directory-filter" htmlFor="thread-booking-day">
++                        <span>اليوم</span>
++                        <input id="thread-booking-day" type="date" min={todayKey} value={bookDay} onChange={(event) => setBookDay(event.target.value)} />
++                      </label>
++                      {bookSlots === null && <p role="status">بنجيب المواعيد...</p>}
++                      {bookSlots !== null && bookSlots.length === 0 && <p className="field-hint">مفيش مواعيد فاضية في اليوم ده.</p>}
++                      {bookSlots !== null && bookSlots.length > 0 && (
++                        <div className="directory-slots">
++                          {bookSlots.map((slot) => (
++                            <button
++                              key={slot.id}
++                              type="button"
++                              className={bookSlot === slot.id ? "slot-chip selected" : "slot-chip"}
++                              onClick={() => {
++                                setBookSlot(slot.id);
++                                setBookAt(slot.at);
++                                setBookError("");
++                              }}
++                            >
++                              {slot.id.slice(11)}
++                            </button>
++                          ))}
++                        </div>
++                      )}
++                      {(needsPhone || !patientHasCard) && (
++                        <label className="directory-filter" htmlFor="thread-booking-phone">
++                          <span>رقم المريض</span>
++                          <input id="thread-booking-phone" value={bookPhone} onChange={(event) => setBookPhone(event.target.value)} inputMode="tel" placeholder="01xxxxxxxxx" />
++                        </label>
++                      )}
++                      {bookError && (
++                        <p className="auth-alert" role="alert">
++                          {bookError}
++                        </p>
++                      )}
++                      <div className="directory-actions">
++                        <button className="clinic-button primary" disabled={bookBusy} onClick={() => void bookForPatient()}>
++                          {bookBusy ? "بيتحفظ..." : "احجز"}
++                        </button>
++                        <button className="text-link" onClick={() => setBookingOpen(false)}>
++                          إلغاء
++                        </button>
++                      </div>
++                    </div>
++                  )}
++                </div>
++              )}
+             </div>
+           )}
+         </div>
+diff --git a/src/components/messages.css b/src/components/messages.css
+index 108244a..214eaae 100644
+--- a/src/components/messages.css
++++ b/src/components/messages.css
+@@ -18,3 +18,6 @@ html[data-theme="dark"] .messages-row{background:#17312c;border-color:#3f5d52;co
+ html[data-theme="dark"] .bubble{background:#22403a;color:#f8f6f0}
+ html[data-theme="dark"] .bubble.mine{background:#4fb59b;color:#0b1f1a}
+ html[data-theme="dark"] .messages-composer textarea{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
++.thread-booking{margin-top:18px;border-top:1px solid #dce3d7;padding-top:16px}
++.thread-booking-panel{display:grid;gap:10px}
++.thread-booking-panel h3{margin:0;font-size:1rem}
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index 12bc593..d4813fd 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -123,21 +123,32 @@ export function readBookingDraft():BookingDraft|null{
+  try{const raw=window.localStorage.getItem(DRAFT_KEY);if(!raw)return null;const d=JSON.parse(raw) as BookingDraft;return typeof d?.name==='string'?d:null;}catch{return null;}
+ }
+ export function clearBookingDraft(){try{window.localStorage.removeItem(DRAFT_KEY);}catch{/* nothing to clear */}}
+-export async function addPilotBooking(data:BookingDraft,targetClinicId?:string):Promise<MvpBooking>{
++export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,forPatientUid?:string):Promise<MvpBooking>{
+  const target=targetClinicId||data.clinicId||clinicId;
+  return pilotAction(async()=>{
+   const user=auth.currentUser;if(!user||user.isAnonymous)throw Error('Sign in first');
++  // A clinic's staff books for the patient in the conversation: the booking belongs to that
++  // patient (createdBy), and the staff member is recorded as the one who acted (lastActor).
++  const owner=forPatientUid||user.uid;
+   if(data.note.trim())throw Error('No clinical notes in pilot');
+-  const phone=normalizeEgyptianMobile(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
++  // The patient's own booking always carries their number. A staff booking may rely on the
++  // card the clinic already holds for that patient, so no number is typed or shown.
++  const needsPhone = !forPatientUid || Boolean(data.phone.trim());
++  const phone = needsPhone ? normalizeEgyptianMobile(data.phone) : '';
++  if (needsPhone && !phone) throw Error('Phone must be an Egyptian mobile');
+   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
+   const ref=doc(collection(db,`${baseFor(target)}/bookings`)),now=Date.now();
+-  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
++  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
+   // One batch: the booking, the slot lock that stops a double booking, the contact card
+   // that only reception can read, and the PII-free alert the notification worker sees.
+   const batch=writeBatch(db);
+   batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
+   batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
+-  batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
++  if(phone){
++   batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
++   // The clinic's own record of this patient's number, written once and reused by staff bookings.
++   batch.set(doc(db,`${baseFor(target)}/patients/${owner}/private/contact`),{phone,updatedAt:now});
++  }
+   batch.set(doc(db,`alerts/${ref.id}`),{clinicId:target,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
+   await batch.commit();
+   clearBookingDraft();
+-- 
+2.34.1
+

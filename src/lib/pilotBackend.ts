@@ -432,7 +432,7 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
  * batch once the account has a confirmed email. One save, so the card a patient sees and the
  * facts the rest of the app uses cannot drift apart.
  */
-export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<{listed:boolean}>{
+export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<{listed:boolean;reason?:string}>{
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user)throw Error('Sign in first');
   const phone=normalizeEgyptianMobile(input.phone);
@@ -456,13 +456,20 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   // The public card is a separate, verifiable step: it needs a confirmed email, which lives
   // in the token. Refresh the token first, so a doctor who just confirmed does not have to
   // sign out and back in for their card to appear.
+  // Reload the account, not just the token: the verified flag lives on the user record and
+  // only a reload picks up a confirmation made after sign-up.
   let verified=user.emailVerified;
-  try { const fresh=await user.getIdToken(true); verified=!!(fresh && (auth.currentUser?.emailVerified ?? verified)); } catch { /* keep what we have */ }
+  try {
+   await user.reload();
+   // Force a fresh ID token too: Firestore checks email_verified in the token, not on the user.
+   await user.getIdToken(true);
+   verified=!!auth.currentUser?.emailVerified;
+  } catch { /* keep what we have */ }
   const active=String(c.status||'')==='active';
   if(!verified||!active){
    // A clinic that is no longer listed must not keep doctor cards in the public directory.
    await unpublishClinicDoctorCards(input.id, []);
-   return {listed:false};
+   return {listed:false,reason:!verified?'unverified':'inactive'};
   }
   try {
    await setDoc(doc(db,`clinicDirectory/${input.id}`),{
@@ -484,7 +491,12 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
     });
    }
    return {listed:true};
-  } catch { return {listed:false}; }
+  } catch (e) {
+   // Say why the public card did not publish instead of pretending it did.
+   const reason = e instanceof Error ? e.message.slice(0, 160) : 'unknown';
+   console.warn('doctor card publish failed:', reason);
+   return { listed: false, reason };
+  }
  });
 }
 

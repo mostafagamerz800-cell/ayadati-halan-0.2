@@ -1,0 +1,118 @@
+From 05b4d8984cffb11c5d60787987593b7c0cc3a0e1 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:37:37 +0200
+Subject: [PATCH] Clinic hours print opening before closing; a booking carries
+ its clinic, with the collection-group read for a patient's own list
+
+The hours pair was reversed on screen: inside a right-to-left line the hyphen took the
+paragraph direction, so 09:00-17:00 printed as 17:00-09:00. The pair is now isolated LTR.
+---
+ firestore.rules                    | 13 ++++++++++++-
+ src/components/PublicDirectory.tsx | 25 +++++++++++++++++++------
+ src/lib/pilotBackend.ts            |  2 +-
+ 3 files changed, 32 insertions(+), 8 deletions(-)
+
+diff --git a/firestore.rules b/firestore.rules
+index cff8430..8e971ba 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -109,7 +109,7 @@ service cloud.firestore {
+     }
+     function validBooking(d, id) {
+       return d.keys().hasOnly(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
+-                               'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt'])
++                               'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt', 'clinicId'])
+         && d.keys().hasAll(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
+                             'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt'])
+         && d.id == id
+@@ -123,6 +123,9 @@ service cloud.firestore {
+         && d.slotId is string && d.slotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
+         && d.slotAt is int
+         && d.status in statuses()
++        // The clinic the booking belongs to, so a patient can list their bookings across
++        // clinics in one query. Optional, because bookings written before this field exist.
++        && (!('clinicId' in d) || d.clinicId == c)
+         && (d.turn == null || (d.turn is int && d.turn > 0));
+     }
+     function validClinic(d, c) {
+@@ -391,6 +394,14 @@ service cloud.firestore {
+       allow delete: if false;
+     }
+ 
++    // A patient's own bookings, across every clinic: the collection-group read that lets the
++    // portal show one list instead of one clinic at a time. Scoped to what the caller created,
++    // so it cannot return anyone else's appointment.
++    match /{path=**}/bookings/{id} {
++      allow get, list: if signed() && resource.data.createdBy == request.auth.uid;
++      allow write: if false;
++    }
++
+     // ---------- clinic notices: what the clinic wants its patients to see ----------
+     // Public to read (they are announcements: closed tomorrow, a new price, a holiday) and
+     // writable only by that clinic's own staff. The id is generated, the clinic is in the path.
+diff --git a/src/components/PublicDirectory.tsx b/src/components/PublicDirectory.tsx
+index e8b9fa5..718fd26 100644
+--- a/src/components/PublicDirectory.tsx
++++ b/src/components/PublicDirectory.tsx
+@@ -27,10 +27,19 @@ type Props = {
+   onBackToHome: () => void;
+ };
+ 
+-const hoursOf = (entry: DirectoryEntry, ar: boolean) =>
+-  entry.openFrom && entry.openTo
+-    ? `${entry.openFrom} - ${entry.openTo}${entry.slotMinutes ? (ar ? ` · الكشف ${entry.slotMinutes} دقيقة` : ` · ${entry.slotMinutes} min per visit`) : ""}`
+-    : "";
++// The two times are a left-to-right pair inside a right-to-left line. Without the isolation
++// the hyphen takes the paragraph direction and the closing time prints first.
++const Hours = ({ entry, ar }: { entry: DirectoryEntry; ar: boolean }) => {
++  if (!entry.openFrom || !entry.openTo) return null;
++  return (
++    <>
++      <span className="ltr" dir="ltr">
++        {entry.openFrom} - {entry.openTo}
++      </span>
++      {entry.slotMinutes ? (ar ? ` · الكشف ${entry.slotMinutes} دقيقة` : ` · ${entry.slotMinutes} min per visit`) : ""}
++    </>
++  );
++};
+ 
+ /**
+  * The public directory: real clinics, read from the clinic directory documents, nothing else.
+@@ -186,7 +195,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+                 </div>
+                 <div>
+                   <dt>{ar ? "المواعيد" : "Hours"}</dt>
+-                  <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
++                  <dd>{open.openFrom && open.openTo ? <Hours entry={open} ar={ar} /> : ar ? "مش مذكورة" : "Not given"}</dd>
+                 </div>
+               </dl>
+               <div className="directory-actions">
+@@ -366,7 +375,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+                 <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
+                 <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || "—"}</p>
+                 {entry.address && <p className="field-hint">{entry.address}</p>}
+-                {hoursOf(entry, ar) && <p className="field-hint">{hoursOf(entry, ar)}</p>}
++                {entry.openFrom && entry.openTo && (
++                  <p className="field-hint">
++                    <Hours entry={entry} ar={ar} />
++                  </p>
++                )}
+                 {entry.mapsUrl && (
+                   <a className="text-link" href={entry.mapsUrl} target="_blank" rel="noreferrer noopener">
+                     {ar ? "الموقع على الخريطة" : "Location in Maps"}
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index d4813fd..ddfd965 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -142,7 +142,7 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
+   // One batch: the booking, the slot lock that stops a double booking, the contact card
+   // that only reception can read, and the PII-free alert the notification worker sees.
+   const batch=writeBatch(db);
+-  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
++  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target});
+   batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
+   if(phone){
+    batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
+-- 
+2.34.1
+

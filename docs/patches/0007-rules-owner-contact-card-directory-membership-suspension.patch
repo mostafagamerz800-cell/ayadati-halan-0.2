@@ -1,0 +1,300 @@
+From 0a0d3704c013e2118b967ecf77f86068db361e1d Mon Sep 17 00:00:00 2001
+From: Ayadati agent <agent@ayadati.local>
+Date: Mon, 14 Dec 2026 11:37:52 +0200
+Subject: [PATCH 2/2] rules: the owner can edit their clinic, a contact card
+ can be corrected, public cards and memberships are typed, suspension takes
+ the listing down
+
+Five shape and permission gaps from the rules review. Each one is now a
+regression test in qa/pilot/test-rules-v3.mjs and qa/pilot/probe-rules-gaps.mjs.
+
+4. The owner had no write path to their own clinic document: update was
+   admin-only, so a wrong clinic name or phone needed an admin forever. The
+   owner can now update their clinic, but not its ownerUid, createdAt or
+   status, and the phone still has to be a canonical Egyptian mobile.
+
+5. The contact card was create-only, so a mistyped phone number could never be
+   corrected by the patient or by reception; the only route was cancel and
+   rebook. The patient and reception can now update it. Nobody can delete it.
+
+6. A public directory card validated only name and phone, and allowed an empty
+   name. Specialty and address accepted any type and any size, so an object
+   with kilobytes of nested text could be published to a public card. Every
+   field is now a string of known length: name 1-100, specialty up to 100,
+   address up to 200.
+
+7. Membership documents had no shape check, so a doctor could write extra
+   fields into their own membership. A membership is now exactly {role}.
+
+10. Suspending a clinic left its public listing in place, so patients could find
+   a clinic and then fail to book it. A clinic that is not active can no longer
+   keep a directory entry: the rules require the listing to be gone in the same
+   write, and an owner can only publish for an active clinic. The app's
+   setClinicStatus now deletes the listing in the same batch. Reactivating does
+   not republish: the owner does, so a clinic never reappears to patients by
+   itself.
+
+Tests: 72/72 in qa/pilot/test-rules-v3.mjs, 32/32 in the probe suite, tsc clean.
+Nothing deployed, pushed or spent.
+---
+ firestore.rules               | 39 ++++++++++++++++---
+ qa/pilot/probe-rules-gaps.mjs | 72 ++++++++++++++++++++++++-----------
+ qa/pilot/test-rules-v3.mjs    | 20 ++++++----
+ src/lib/pilotBackend.ts       | 10 ++++-
+ 4 files changed, 104 insertions(+), 37 deletions(-)
+
+diff --git a/firestore.rules b/firestore.rules
+index 3b0e104..305e2a5 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -175,8 +175,21 @@ service cloud.firestore {
+         && request.resource.data.status in ['active', 'pending']
+         && validClinic(request.resource.data, c)
+         && validPhone(request.resource.data.phone);
+-      allow update: if isAdmin() && validClinic(request.resource.data, c)
+-        && (request.resource.data.phone == resource.data.phone || validPhone(request.resource.data.phone));
++      // The owner can correct their own clinic: name, doctor name, phone, hours. What they
++      // cannot change is who owns it, when it was created, or whether it is active.
++      allow update: if validClinic(request.resource.data, c)
++        && (request.resource.data.phone == resource.data.phone || validPhone(request.resource.data.phone))
++        && (
++          isAdmin()
++          || (signed() && ownerOf(c)
++              && request.resource.data.ownerUid == resource.data.ownerUid
++              && request.resource.data.createdAt == resource.data.createdAt
++              && request.resource.data.status == resource.data.status)
++        )
++        // A clinic that is not active cannot keep a public listing, so a suspension has to
++        // take the directory entry with it in the same write.
++        && (request.resource.data.status == 'active'
++            || getAfter(/databases/$(database)/documents/clinicDirectory/$(c)) == null);
+       allow delete: if false;
+     }
+ 
+@@ -188,12 +201,17 @@ service cloud.firestore {
+       // Firebase checks for us in the token. No human waits, and no code is sent.
+       allow create, update: if (isAdmin() || (signed()
+           && request.auth.token.email_verified == true
+-          && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid))
++          && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid
++          && get(clinicPath(c)).data.status == 'active'))
+         && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt',
+                                                  'slotMinutes', 'openFrom', 'openTo'])
+         && request.resource.data.id == c
+         && validPhone(request.resource.data.phone)
+-        && request.resource.data.name is string && request.resource.data.name.size() <= 100
++        // Every field on a public card is a string of known length. An empty name or an
++        // object smuggled into the address used to pass.
++        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
++        && (!('specialty' in request.resource.data) || (request.resource.data.specialty is string && request.resource.data.specialty.size() <= 100))
++        && (!('address' in request.resource.data) || (request.resource.data.address is string && request.resource.data.address.size() <= 200))
+         && (!('slotMinutes' in request.resource.data) || (request.resource.data.slotMinutes is int && request.resource.data.slotMinutes >= 5 && request.resource.data.slotMinutes <= 120))
+         && (!('openFrom' in request.resource.data) || (request.resource.data.openFrom is string && request.resource.data.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
+         && (!('openTo' in request.resource.data) || (request.resource.data.openTo is string && request.resource.data.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
+@@ -217,8 +235,11 @@ service cloud.firestore {
+       // clinic they own, so signing up can make them the clinic's doctor in one batch.
+       allow create: if (isAdmin() || (signed() && request.auth.uid == uid
+           && getAfter(clinicPath(c)).data.ownerUid == request.auth.uid))
++        && request.resource.data.keys().hasOnly(['role'])
++        && request.resource.data.role in ['doctor', 'receptionist'];
++      allow update: if isAdmin()
++        && request.resource.data.keys().hasOnly(['role'])
+         && request.resource.data.role in ['doctor', 'receptionist'];
+-      allow update: if isAdmin() && request.resource.data.role in ['doctor', 'receptionist'];
+       allow delete: if isAdmin();
+     }
+ 
+@@ -319,7 +340,13 @@ service cloud.firestore {
+         && docId == 'contact'
+         && validContact(request.resource.data)
+         && getAfter(bookingPath(c, id)).data.createdBy == request.auth.uid;
+-      allow update, delete: if false;
++      // A wrong number used to be permanent: the card was create-only, so the only fix was
++      // to cancel and rebook. The patient and reception can correct it; nobody can remove it.
++      allow update: if signed()
++        && docId == 'contact'
++        && validContact(request.resource.data)
++        && (role(c, 'receptionist') || get(bookingPath(c, id)).data.createdBy == request.auth.uid);
++      allow delete: if false;
+     }
+ 
+     // One document per taken slot. Creating it is what makes double booking impossible.
+diff --git a/qa/pilot/probe-rules-gaps.mjs b/qa/pilot/probe-rules-gaps.mjs
+index e1e0d10..d2689ba 100644
+--- a/qa/pilot/probe-rules-gaps.mjs
++++ b/qa/pilot/probe-rules-gaps.mjs
+@@ -25,7 +25,7 @@ const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'20
+ const hist=(at,uid,from,to,turn=null,role='patient')=>({at,actor:uid,actorRole:role,from,to,turn});
+ 
+ let pass=0;const fails=[];
+-const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){fails.push(name);console.log('FAIL',name,'->',String(e.message||e).split('\n')[0]);}};
++const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){fails.push(name);console.log('FAIL',name,'->',String(e.message||e).replace(/\s+/g,' ').slice(0,400));}};
+ 
+ async function book(f,clinicId,id,uid,at){
+   const b=writeBatch(f);
+@@ -96,32 +96,53 @@ try{
+     batch.set(doc(ra,'clinics/clinic-a/meta/turnCounter'),{next:2,lastBookingId:'a3'});
+     return batch.commit();
+   })()));
++  // the doctor "call next" batch, written the way the app writes it
+   await ok('CONTROL the doctor moves the queue with actorRole=doctor',assertSucceeds((async()=>{
+-    const {batch}=await move(da,'clinic-a','a3','da','confirmed','in-consult','doctor',1);
+-    batch.set(doc(da,'clinics/clinic-a/meta/queueState'),{currentInConsult:'a3'});
+-    return batch.commit();
++    const at=Date.now()+6000;
++    const cur=await getDoc(doc(da,'clinics/clinic-a/bookings/a3'));
++    const b=writeBatch(da);
++    b.set(doc(da,'clinics/clinic-a/bookings/a3'),{...cur.data(),status:'in-consult',updatedAt:at,lastActor:'da'});
++    b.set(doc(da,'clinics/clinic-a/bookings/a3/history/'+at),hist(at,'da','confirmed','in-consult',1,'doctor'));
++    b.set(doc(da,'clinics/clinic-a/meta/queueState'),{currentInConsult:'a3'});
++    return b.commit();
+   })()));
+ 
+-  // ---- 3. OPEN: the contact card is create-only, so a wrong number can never be fixed ----
+-  await ok('OPEN a patient cannot correct their own contact phone',
+-    assertFails(updateDoc(doc(pb,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345670',updatedAt:2})));
++  // ---- 3. FIXED: a wrong contact number can be corrected ----
++  await ok('FIXED a patient can correct their own contact phone',
++    assertSucceeds(updateDoc(doc(pb,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345670',updatedAt:2})));
++  await ok('CONTROL another patient cannot correct it',
++    assertFails(updateDoc(doc(pa,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345671',updatedAt:3})));
++  await ok('CONTROL a receptionist can correct it',
++    assertSucceeds(updateDoc(doc(ra,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345672',updatedAt:4})));
++  await ok('CONTROL nobody can delete a contact card',
++    assertFails(deleteDoc(doc(ra,'clinics/clinic-a/bookings/a3/private/contact'))));
+ 
+   // ---- 4. OPEN: an admin reads patient phone numbers in a clinic they are not staff of ----
+   await ok('OPEN an admin reads a patient contact card anywhere',
+     assertSucceeds(getDoc(doc(admin,'clinics/clinic-b/bookings/b1/private/contact'))));
+ 
+-  // ---- 5. OPEN: the owner has no write path to their own clinic document ----
+-  await ok('OPEN a clinic owner cannot update their own clinic document',
+-    assertFails(updateDoc(doc(da,'clinics/clinic-a'),{name:'اسم جديد',updatedAt:2})));
+-
+-  // ---- 6. OPEN: directory fields other than name and phone are untyped and unbounded ----
+-  await ok('OPEN an owner publishes a card with an empty name and an object as the address',
+-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
++  // ---- 5. FIXED: the owner edits their own clinic, but not its status ----
++  await ok('FIXED a clinic owner can update their own clinic document',
++    assertSucceeds(updateDoc(doc(da,'clinics/clinic-a'),{name:'اسم جديد',updatedAt:2})));
++  await ok('CONTROL a clinic owner cannot change the clinic status',
++    assertFails(updateDoc(doc(da,'clinics/clinic-a'),{status:'suspended',updatedAt:3})));
++  await ok('CONTROL another clinic owner cannot edit it',
++    assertFails(updateDoc(doc(db('db'),'clinics/clinic-a'),{name:'x',updatedAt:4})));
++
++  // ---- 6. FIXED: a public card is typed and capped ----
++  await ok('FIXED a card with an empty name and an object as the address is refused',
++    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
+       id:'clinic-a',name:'',specialty:{a:'b'},address:{nested:{deep:'x'.repeat(2000)}},phone:'+201000000001',updatedAt:2})));
++  await ok('CONTROL a well formed card is accepted',
++    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
++  await ok('CONTROL an over long address is refused',
++    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',address:'x'.repeat(201),phone:'+201000000001',updatedAt:3})));
+ 
+-  // ---- 7. OPEN: membership documents have no shape check ----
+-  await ok('OPEN a doctor creates their own membership with extra fields',
+-    assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor',displayName:'anything',isOwner:true,blob:'x'.repeat(500)})));
++  // ---- 7. FIXED: membership documents have a shape ----
++  await ok('FIXED a membership with extra fields is refused',
++    assertFails(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor',displayName:'anything',isOwner:true})));
++  await ok('CONTROL a plain membership is accepted',
++    assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor'})));
+ 
+   // ---- 8. OPEN: slot documents are listable by any signed-in account, across clinics ----
+   await ok('OPEN a patient lists another clinic slot documents (uid and bookingId included)',
+@@ -141,11 +162,18 @@ try{
+   await ok('OPEN an admin points an account at a clinic that does not exist',
+     assertSucceeds(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
+ 
+-  // ---- 11. OPEN: a suspended clinic keeps its public listing and its owner keeps writing it ----
+-  await setDoc(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()});
+-  await ok('OPEN a suspended clinic is still listed publicly',assertSucceeds(getDoc(doc(anon,'clinicDirectory/clinic-a'))));
+-  await ok('OPEN a suspended clinic owner still updates the public listing',
+-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',phone:'+201000000001',updatedAt:Date.now()})));
++  // ---- 11. FIXED: suspension takes the public listing with it ----
++  await ok('FIXED suspending a clinic without removing its listing is refused',
++    assertFails(setDoc(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()})));
++  await ok('FIXED suspension removes the listing in the same write',assertSucceeds((async()=>{
++    const b=writeBatch(admin);
++    b.set(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()});
++    b.delete(doc(admin,'clinicDirectory/clinic-a'));
++    return b.commit();
++  })()));
++  await ok('FIXED the listing is gone',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the listing is still there');})());
++  await ok('FIXED a suspended clinic owner cannot republish the listing',
++    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',phone:'+201000000001',updatedAt:Date.now()})));
+   await ok('CONTROL a suspended clinic cannot take a new booking',
+     assertFails(book(pa,'clinic-a','a4','pa',future+5*DAY)));
+ 
+diff --git a/qa/pilot/test-rules-v3.mjs b/qa/pilot/test-rules-v3.mjs
+index 58ed7d6..f61b7cd 100644
+--- a/qa/pilot/test-rules-v3.mjs
++++ b/qa/pilot/test-rules-v3.mjs
+@@ -107,7 +107,8 @@ try{
+   await ok('doctor cannot list contact cards',assertFails(getDocs(collection(da,'clinics/clinic-a/bookings/a1/private'))));
+   await ok('patient reads own contact card',assertSucceeds(getDoc(doc(pa,'clinics/clinic-a/bookings/a1/private/contact'))));
+   await ok('other patient cannot read the contact card',assertFails(getDoc(doc(pb,'clinics/clinic-a/bookings/a1/private/contact'))));
+-  await ok('nobody can edit a contact card',assertFails(setDoc(doc(ra,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999999',updatedAt:2})));
++  await ok('a receptionist can correct a contact card',assertSucceeds(setDoc(doc(ra,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999999',updatedAt:2})));
++  await ok('a doctor cannot edit a contact card',assertFails(setDoc(doc(da,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999998',updatedAt:3})));
+ 
+   // ---- 5. attribution: every change names its actor and leaves a trail ----
+   await ok('a change without lastActor is refused',assertFails(setDoc(doc(ra,'clinics/clinic-a/bookings/a1'),{...booking('a1','pa',future+DAY),status:'confirmed',turn:1,updatedAt:5})));
+@@ -150,12 +151,17 @@ try{
+   await ok('admin suspends a clinic (oversight)',assertSucceeds(setDoc(doc(admin,'clinics/clinic-dp2'),clinic('clinic-dp2','dp','suspended'))));
+   // ---- 10. the public listing needs a confirmed email, the portal does not ----
+   const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
+-  const unverified=db('dp');
+-  const entry={id:'clinic-dp2',name:'عيادة د',specialty:'باطنة',address:'القاهرة',phone:'+201000000002',updatedAt:1};
+-  await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-dp2'),entry)));
+-  await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('dp'),'clinicDirectory/clinic-dp2'),entry)));
+-  await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-dp2'),{...entry,name:'x'})));
+-  await ok('an admin lists any clinic',assertSucceeds(setDoc(doc(admin,'clinicDirectory/clinic-p'),{...entry,id:'clinic-p'})));
++  const unverified=db('da'); // owns clinic-a, email not confirmed in this context
++  const entryA={id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1};
++  await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-a'),entryA)));
++  await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
++  await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
++  await ok('an admin lists any clinic',assertSucceeds(setDoc(doc(admin,'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
++  // ---- 11. suspension takes the public listing with it ----
++  await ok('suspending a clinic without removing its listing is refused',assertFails(setDoc(doc(admin,'clinics/clinic-a'),clinic('clinic-a','da','suspended'))));
++  await ok('suspending and removing the listing in one batch works',assertSucceeds((async()=>{const b=writeBatch(admin);b.set(doc(admin,'clinics/clinic-a'),clinic('clinic-a','da','suspended'));b.delete(doc(admin,'clinicDirectory/clinic-a'));return b.commit();})()));
++  await ok('the listing is gone once the clinic is suspended',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the clinic is still listed');})());
++  await ok('a suspended clinic owner cannot republish the listing',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
+ 
+   console.log(`\n${pass} passed, ${fails.length} failed`);
+   if(fails.length) console.log('FAILED:',fails.join(' | '));
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index c51b18d..5335f46 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -1,6 +1,6 @@
+ import {normalizeEgyptianMobile} from './egyptianMobile';
+ import {onAuthStateChanged} from 'firebase/auth';
+-import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
++import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+ import {auth,db} from './firebase';
+ import type {MvpBooking} from './devSync';
+ export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
+@@ -276,11 +276,17 @@ export async function publishDirectory(input:{specialty?:string;address?:string}
+  });
+ }
+ // Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
++// Suspending takes the public listing with it in the same write, because the rules refuse
++// a clinic that is not active keeping a directory entry. Reactivating does not put the
++// listing back: the owner republishes it, so a clinic never reappears to patients by itself.
+ export async function setClinicStatus(id:string,status:'active'|'suspended'){
+  return pilotAction(async()=>{
+   const snap=await getDoc(doc(db,`clinics/${id}`));
+   if(!snap.exists())throw Error('No clinic');
+-  await updateDoc(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
++  const batch=writeBatch(db);
++  batch.update(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
++  if(status!=='active')batch.delete(doc(db,`clinicDirectory/${id}`));
++  await batch.commit();
+  });
+ }
+ export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
+-- 
+2.34.1
+

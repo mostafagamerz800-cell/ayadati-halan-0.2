@@ -1,0 +1,706 @@
+From e01f3ab3caac5c21bc0db3d7cde1c0ad4f0262ce Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 17:01:24 +0200
+Subject: [PATCH] Chat screens: patient threads and the clinic inbox, with the
+ collection-group read for a patient's own threads
+
+---
+ firestore.rules                   |   8 ++
+ qa/pilot/probe-thread-rules.mjs   |   7 +-
+ qa/pilot/test-chat.mjs            | 142 ++++++++++++++++++
+ src/components/MessagesScreen.tsx | 230 ++++++++++++++++++++++++++++++
+ src/components/PilotApp.tsx       |  29 ++++
+ src/components/messages.css       |  18 +++
+ src/components/pilot.css          |   2 +
+ src/lib/threads.ts                | 159 +++++++++++++++++++++
+ 8 files changed, 594 insertions(+), 1 deletion(-)
+ create mode 100644 qa/pilot/test-chat.mjs
+ create mode 100644 src/components/MessagesScreen.tsx
+ create mode 100644 src/components/messages.css
+ create mode 100644 src/lib/threads.ts
+
+diff --git a/firestore.rules b/firestore.rules
+index 7514985..7c9e99b 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -34,6 +34,14 @@ service cloud.firestore {
+       return signed() && exists(/databases/$(database)/documents/serviceAccounts/$(request.auth.uid));
+     }
+ 
++    // A patient's own threads, across every clinic they have written to. This is the one
++    // collection-group read in the app, and it is scoped to threads whose patientUid is
++    // the caller, so it cannot return anyone else's conversation.
++    match /{path=**}/threads/{t} {
++      allow get, list: if signed() && resource.data.patientUid == request.auth.uid;
++      allow write: if false;
++    }
++
+     // ---------- clinic helpers ----------
+     function clinicPath(c) {
+       return /databases/$(database)/documents/clinics/$(c);
+diff --git a/qa/pilot/probe-thread-rules.mjs b/qa/pilot/probe-thread-rules.mjs
+index 757d17b..ac0668a 100644
+--- a/qa/pilot/probe-thread-rules.mjs
++++ b/qa/pilot/probe-thread-rules.mjs
+@@ -1,7 +1,7 @@
+ // Probes for the clinic-thread rules: the two boundaries (clinic vs clinic, patient vs patient),
+ // forged assistant messages, and the append-only guarantee.
+ import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
+-import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where } from "firebase/firestore";
++import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, collectionGroup, getDocs, query, where } from "firebase/firestore";
+ import { readFileSync } from "node:fs";
+ 
+ const env = await initializeTestEnvironment({
+@@ -81,6 +81,11 @@ await check("clinic deletes the thread", deleteDoc(doc(as(DOC_NILE), "clinics/cl
+ await check("empty message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m8`), message("clinic-nile", PATIENT, "m8", "patient", PATIENT, "")), false);
+ await check("3000-char message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m9`), message("clinic-nile", PATIENT, "m9", "patient", PATIENT, "ا".repeat(3000))), false);
+ 
++// the patient's own threads across clinics: the collection-group read the messages screen uses
++await check("patient collection-group own threads", getDocs(query(collectionGroup(as(PATIENT), "threads"), where("patientUid", "==", PATIENT))), true);
++await check("patient collection-group everyone", getDocs(collectionGroup(as(PATIENT), "threads")), false);
++await check("staff collection-group everything", getDocs(collectionGroup(as(DOC_OTHER), "threads")), false);
++
+ console.log(results.join("\n"));
+ console.log(`SUMMARY: ${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
+ await env.cleanup();
+diff --git a/qa/pilot/test-chat.mjs b/qa/pilot/test-chat.mjs
+new file mode 100644
+index 0000000..fbfbf11
+--- /dev/null
++++ b/qa/pilot/test-chat.mjs
+@@ -0,0 +1,142 @@
++// The clinic/patient chat, end to end with the real rules on:
++// patient writes, their clinic replies, another clinic sees nothing.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc } from "firebase/firestore";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++await env.clearFirestore();
++
++async function createUser(email, password) {
++  const res = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ email, password, returnSecureToken: true }),
++  });
++  const body = await res.json();
++  if (!body.localId) throw Error("signup failed " + JSON.stringify(body).slice(0, 140));
++  return body.localId;
++}
++
++async function seedChat(P, S_NILE, S_OTHER) {
++  await env.clearFirestore();
++  await env.withSecurityRulesDisabled(async (c) => {
++    const f = c.firestore();
++    const clinic = (id, name, owner, phone) => ({
++      id, name, doctorName: "أحمد سامي", phone, status: "active", ownerUid: owner,
++      createdAt: 1, updatedAt: 1, slotMinutes: 20, openFrom: "09:00", openTo: "17:00",
++    });
++    await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", S_NILE, "+201000000001"));
++    await setDoc(doc(f, "clinics/clinic-other"), clinic("clinic-other", "عيادة الحركة", S_OTHER, "+201000000002"));
++    await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
++    await setDoc(doc(f, "clinicDirectory/clinic-other"), { id: "clinic-other", name: "عيادة الحركة", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
++    await setDoc(doc(f, "clinics/clinic-nile/members/" + S_NILE), { role: "doctor", createdAt: 1 });
++    await setDoc(doc(f, "clinics/clinic-other/members/" + S_OTHER), { role: "doctor", createdAt: 1 });
++    await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
++  });
++}
++
++mkdirSync("/downloads/ayadati-chat", { recursive: true });
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4180", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++
++const signIn = async (page, email, password, clinicParam = "") => {
++  await page.goto(`http://127.0.0.1:4180/${clinicParam}#/portals`);
++  await page.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++  await page.locator("#auth-email").fill(email);
++  await page.locator("#auth-password").fill(password);
++  await page.locator(".auth-submit").click();
++  await page.locator("[data-portal]").first().waitFor({ timeout: 30000 });
++};
++
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4180")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  const P = await createUser("chat-patient@example.invalid", "ChatPass123456");
++  const S_NILE = await createUser("chat-nile@example.invalid", "ChatPass123456");
++  const S_OTHER = await createUser("chat-other@example.invalid", "ChatPass123456");
++  await seedChat(P, S_NILE, S_OTHER);
++
++  // --- patient writes ---
++  const pctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const ppage = await pctx.newPage();
++  ppage.on("pageerror", (e) => console.log("PAGEERROR-patient:", e.message));
++  await signIn(ppage, "chat-patient@example.invalid", "ChatPass123456");
++  await ppage.goto("http://127.0.0.1:4180/#/messages");
++  await ppage.waitForTimeout(3000);
++  console.log("PATIENT-PAGE:", (await ppage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 300));
++  await ppage.screenshot({ path: "/downloads/ayadati-chat/debug-patient.png", fullPage: true });
++  await ppage.locator("#start-clinic").waitFor({ timeout: 20000 });
++  await ppage.locator("#start-clinic").selectOption("clinic-nile");
++  await ppage.getByRole("button", { name: "ابدأ محادثة", exact: true }).click();
++  await ppage.locator("#message-draft").waitFor({ timeout: 20000 });
++  await ppage.locator("#message-draft").fill("السلام عليكم، عايزة أحجز كشف عند الدكتور.");
++  await ppage.getByRole("button", { name: "ابعت", exact: true }).click();
++  await ppage.locator(".bubble").first().waitFor({ timeout: 20000 });
++  console.log("PATIENT-SENT:", (await ppage.locator(".bubble").first().innerText()).replace(/\s+/g, " ").slice(0, 60));
++  await ppage.evaluate(() => document.fonts.ready);
++  await ppage.screenshot({ path: "/downloads/ayadati-chat/patient-390.png", fullPage: true });
++
++  // --- their clinic replies ---
++  const sctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const spage = await sctx.newPage();
++  spage.on("pageerror", (e) => console.log("PAGEERROR-staff:", e.message));
++  await signIn(spage, "chat-nile@example.invalid", "ChatPass123456", "?clinic=clinic-nile");
++  await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/messages");
++  await spage.locator(".messages-row").first().waitFor({ timeout: 20000 });
++  const staffRows = await spage.locator(".messages-row").count();
++  await spage.locator(".messages-row").first().click();
++  await spage.locator("#message-draft").waitFor({ timeout: 15000 });
++  await spage.locator("#message-draft").fill("وعليكم السلام. متاح بكرة ٩ الصبح، تحبي أحجزلك؟");
++  await spage.getByRole("button", { name: "ابعت", exact: true }).click();
++  await spage.waitForTimeout(1500);
++  const bubbles = await spage.locator(".bubble").count();
++  console.log(`STAFF-NILE: threads=${staffRows} bubbles=${bubbles}`);
++  await spage.evaluate(() => document.fonts.ready);
++  await spage.screenshot({ path: "/downloads/ayadati-chat/staff-390.png", fullPage: true });
++
++  // --- another clinic must see nothing ---
++  const octx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++  const opage = await octx.newPage();
++  opage.on("pageerror", (e) => console.log("PAGEERROR-other:", e.message));
++  await signIn(opage, "chat-other@example.invalid", "ChatPass123456", "?clinic=clinic-other");
++  await opage.goto("http://127.0.0.1:4180/?clinic=clinic-other#/messages");
++  await opage.waitForTimeout(2500);
++  const otherRows = await opage.locator(".messages-row").count();
++  const otherText = (await opage.locator("body").innerText()).replace(/\s+/g, " ");
++  console.log(`STAFF-OTHER: threads=${otherRows} seesPatientName=${otherText.includes("السلام عليكم")}`);
++  await opage.screenshot({ path: "/downloads/ayadati-chat/other-clinic-390.png", fullPage: true });
++
++  // --- the patient sees the reply ---
++  await ppage.reload();
++  await ppage.locator(".bubble").nth(1).waitFor({ timeout: 20000 });
++  const patientBubbles = await ppage.locator(".bubble").count();
++  console.log(`PATIENT-AFTER: bubbles=${patientBubbles}`);
++  await ppage.setViewportSize({ width: 1280, height: 900 });
++  await ppage.evaluate(() => document.fonts.ready);
++  await ppage.screenshot({ path: "/downloads/ayadati-chat/patient-1280.png", fullPage: true });
++
++  await pctx.close();
++  await sctx.close();
++  await octx.close();
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++  await env.cleanup();
++}
+diff --git a/src/components/MessagesScreen.tsx b/src/components/MessagesScreen.tsx
+new file mode 100644
+index 0000000..071dbd3
+--- /dev/null
++++ b/src/components/MessagesScreen.tsx
+@@ -0,0 +1,230 @@
++import { useEffect, useMemo, useState } from "react";
++import { auth } from "../lib/firebase";
++import { listDirectory, type DirectoryEntry } from "../lib/pilotBackend";
++import {
++  clinicNames,
++  ensureMyThread,
++  messageTooLong,
++  sendClinicMessage,
++  sendPatientMessage,
++  watchClinicThreads,
++  watchMessages,
++  watchMyThreads,
++  type Thread,
++  type ThreadMessage,
++} from "../lib/threads";
++import "./directory.css";
++import "./messages.css";
++
++type Props = {
++  role: "patient" | "doctor" | "receptionist";
++  /** The clinic this session works on: the staff inbox reads this clinic only. */
++  clinicId: string;
++  onBack: () => void;
++};
++
++const when = (ms: number) =>
++  new Date(ms).toLocaleString("ar-EG", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
++
++/** Patient: their own conversations. Clinic staff: their clinic's conversations. */
++export function MessagesScreen({ role, clinicId, onBack }: Props) {
++  const staff = role === "doctor" || role === "receptionist";
++  const myUid = auth.currentUser?.uid || "";
++  const [threads, setThreads] = useState<Thread[] | null>(null);
++  const [names, setNames] = useState<Record<string, string>>({});
++  const [openClinic, setOpenClinic] = useState<string>("");
++  const [openPatient, setOpenPatient] = useState<string>("");
++  const [messages, setMessages] = useState<ThreadMessage[] | null>(null);
++  const [draft, setDraft] = useState("");
++  const [busy, setBusy] = useState(false);
++  const [error, setError] = useState("");
++  const [clinics, setClinics] = useState<DirectoryEntry[] | null>(null);
++
++  useEffect(() => {
++    if (staff) return watchClinicThreads(clinicId, setThreads);
++    return watchMyThreads(setThreads);
++  }, [staff, clinicId]);
++
++  useEffect(() => {
++    if (staff || !threads?.length) return;
++    let alive = true;
++    clinicNames([...new Set(threads.map((t) => t.clinicId))]).then((rows) => {
++      if (alive) setNames(rows);
++    });
++    return () => {
++      alive = false;
++    };
++  }, [staff, threads]);
++
++  useEffect(() => {
++    if (staff) return;
++    listDirectory()
++      .then(setClinics)
++      .catch(() => setClinics([]));
++  }, [staff]);
++
++  const activeClinic = staff ? clinicId : openClinic;
++  const activePatient = staff ? openPatient : myUid;
++
++  useEffect(() => {
++    if (!activeClinic || !activePatient) {
++      setMessages(null);
++      return;
++    }
++    return watchMessages(activeClinic, activePatient, setMessages);
++  }, [activeClinic, activePatient]);
++
++  const activeThread = useMemo(
++    () => (threads || []).find((t) => t.clinicId === activeClinic && t.patientUid === activePatient) || null,
++    [threads, activeClinic, activePatient],
++  );
++
++  const startWith = async (id: string) => {
++    setError("");
++    try {
++      const me = auth.currentUser;
++      const name = (me?.displayName || "").trim() || (me?.email || "").split("@")[0] || "مريض";
++      await ensureMyThread(id, name);
++      setOpenClinic(id);
++    } catch {
++      setError("مقدرناش نفتح المحادثة. جرّب تاني.");
++    }
++  };
++
++  const send = async () => {
++    if (!activeClinic || !activePatient) return;
++    if (!draft.trim()) return;
++    if (messageTooLong(draft)) {
++      setError("الرسالة طويلة. اختصرها شوية.");
++      return;
++    }
++    setBusy(true);
++    setError("");
++    try {
++      if (staff) await sendClinicMessage(activeClinic, activePatient, draft);
++      else await sendPatientMessage(activeClinic, draft);
++      setDraft("");
++    } catch {
++      setError("الرسالة ما اتبعتتش. جرّب تاني، ومفيش تأكيد إرسال قبل الحفظ.");
++    } finally {
++      setBusy(false);
++    }
++  };
++
++  const threadList = threads || [];
++  const showThread = Boolean(activeClinic && activePatient);
++
++  return (
++    <div className="clinic-site" dir="rtl">
++      <main className="clinic-section">
++        <div className="clinic-container directory-container">
++          <button className="text-link" onClick={onBack}>
++            رجوع
++          </button>
++          <div className="section-heading">
++            <span className="eyebrow">الرسائل</span>
++            <h1>{staff ? "رسائل المرضى" : "محادثاتي مع العيادات"}</h1>
++            <p>
++              {staff
++                ? "محادثات عيادتك بس. محادثات أي عيادة تانية مش بتظهر هنا ومش ممكن تتقرأ."
++                : "كل محادثة بينك وبين عيادة، ومحدش غيرك وغير العيادة بيشوفها."}
++            </p>
++          </div>
++
++          {error && (
++            <p className="auth-alert" role="alert">
++              {error}
++            </p>
++          )}
++
++          {threads === null && <p role="status">جاري تحميل المحادثات...</p>}
++
++          {threads !== null && threadList.length === 0 && (
++            <p className="directory-empty">
++              {staff ? "مفيش محادثات لسه." : "مفيش محادثات لسه. اختار عيادة تحت وابدأ."}
++            </p>
++          )}
++
++          {threadList.length > 0 && (
++            <div className="messages-list">
++              {threadList.map((thread) => {
++                const selected = thread.clinicId === activeClinic && thread.patientUid === activePatient;
++                return (
++                  <button
++                    key={`${thread.clinicId}-${thread.patientUid}`}
++                    className={selected ? "messages-row selected" : "messages-row"}
++                    onClick={() => {
++                      setOpenClinic(thread.clinicId);
++                      setOpenPatient(thread.patientUid);
++                      setError("");
++                    }}
++                  >
++                    <strong>{staff ? thread.patientName : names[thread.clinicId] || thread.clinicId}</strong>
++                    <span className="field-hint">{when(thread.lastMessageAt)}</span>
++                  </button>
++                );
++              })}
++            </div>
++          )}
++
++          {!staff && clinics && clinics.length > 0 && (
++            <div className="messages-start">
++              <label className="directory-filter" htmlFor="start-clinic">
++                <span>عيادة</span>
++                <select id="start-clinic" value={openClinic} onChange={(event) => setOpenClinic(event.target.value)}>
++                  <option value="">اختار عيادة</option>
++                  {clinics.map((clinic) => (
++                    <option value={clinic.id} key={clinic.id}>
++                      {clinic.name}
++                    </option>
++                  ))}
++                </select>
++              </label>
++              <button className="clinic-button secondary" disabled={!openClinic} onClick={() => void startWith(openClinic)}>
++                ابدأ محادثة
++              </button>
++            </div>
++          )}
++
++          {showThread && (
++            <div className="messages-thread">
++              <h2>
++                {staff
++                  ? activeThread?.patientName || "مريض"
++                  : names[activeClinic] || activeClinic}
++              </h2>
++              {messages === null && <p role="status">جاري تحميل الرسائل...</p>}
++              {messages !== null && messages.length === 0 && <p className="directory-empty">مفيش رسائل لسه. اكتب أول رسالة.</p>}
++              {messages !== null && messages.length > 0 && (
++                <ul className="messages-bubbles">
++                  {messages.map((message) => {
++                    const mine = staff ? message.senderRole === "clinic" : message.senderRole === "patient";
++                    return (
++                      <li key={message.id} className={mine ? "bubble mine" : "bubble"}>
++                        <p>{message.body}</p>
++                        <small>{when(message.createdAt)}</small>
++                      </li>
++                    );
++                  })}
++                </ul>
++              )}
++              <div className="messages-composer">
++                <textarea
++                  id="message-draft"
++                  value={draft}
++                  onChange={(event) => setDraft(event.target.value)}
++                  rows={3}
++                  maxLength={2000}
++                  placeholder="اكتب رسالتك"
++                />
++                <button className="clinic-button primary" disabled={busy || !draft.trim()} onClick={() => void send()}>
++                  {busy ? "بيتبعت..." : "ابعت"}
++                </button>
++              </div>
++            </div>
++          )}
++        </div>
++      </main>
++    </div>
++  );
++}
+diff --git a/src/components/PilotApp.tsx b/src/components/PilotApp.tsx
+index 0e9e9a6..35deab3 100644
+--- a/src/components/PilotApp.tsx
++++ b/src/components/PilotApp.tsx
+@@ -6,7 +6,9 @@ import { PilotNotice } from "./PilotNotice";
+ import { BillingPage } from "./BillingPage";
+ import { ClinicRequestScreen } from "./ClinicRequestScreen";
+ import { ClinicProfileScreen } from "./ClinicProfileScreen";
++import { pilotClinicId } from "../lib/pilotBackend";
+ import { PublicDirectory } from "./PublicDirectory";
++import { MessagesScreen } from "./MessagesScreen";
+ import { AdminPortal } from "./AdminPortal";
+ import {
+   DoctorPortal,
+@@ -106,6 +108,11 @@ export function PilotApp() {
+   const chrome = (
+     <>
+       <PilotNotice />
++      {currentUser && !showingAuthForm && (
++        <div className="pilot-messages-bar" dir="rtl">
++          <a href="#/messages">الرسائل</a>
++        </div>
++      )}
+       {error && (!showingAuthForm || loading) && (
+         <aside dir="rtl" className="p-3" role="alert">
+           {error}
+@@ -175,6 +182,28 @@ export function PilotApp() {
+       </>
+     );
+   }
++  if (route.startsWith("#/messages")) {
++    if (!currentUser)
++      return (
++        <>
++          <ThemeToggle />
++          {chrome}
++          <main className="portal-session-status" dir="rtl">
++            <p>الرسائل محتاجة حساب. سجّل دخولك من بوابة المريض.</p>
++            <button className="clinic-button primary" onClick={() => go("#/portals")}>
++              روح للبوابة
++            </button>
++          </main>
++        </>
++      );
++    return (
++      <>
++        <ThemeToggle />
++        {chrome}
++        <MessagesScreen role={pilotRole() as "patient" | "doctor" | "receptionist"} clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
++      </>
++    );
++  }
+   if (route.startsWith("#/clinic/profile"))
+     return (
+       <>
+diff --git a/src/components/messages.css b/src/components/messages.css
+new file mode 100644
+index 0000000..474a38d
+--- /dev/null
++++ b/src/components/messages.css
+@@ -0,0 +1,18 @@
++.messages-list{display:grid;gap:8px;margin-block:16px}
++.messages-row{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:start;
++  background:#fffefa;border:1px solid #dce3d7;border-radius:12px;padding:12px 14px;font:inherit;cursor:pointer}
++.messages-row.selected{border-color:#0f5a4a;box-shadow:0 0 0 2px #0f5a4a22}
++.messages-start{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin-block:16px}
++.messages-start .directory-filter{flex:1 1 240px}
++.messages-thread{margin-top:20px;border-top:1px solid #dce3d7;padding-top:18px}
++.messages-bubbles{list-style:none;margin:0;padding:0;display:grid;gap:10px}
++.bubble{max-width:min(78%,560px);background:#f1f4f0;border-radius:14px;padding:10px 14px;justify-self:start}
++.bubble.mine{background:#0f5a4a;color:#fff;justify-self:end}
++.bubble p{margin:0;line-height:1.8;white-space:pre-wrap;word-break:break-word}
++.bubble small{display:block;margin-top:6px;font-size:.72rem;opacity:.75}
++.messages-composer{display:grid;gap:10px;margin-top:16px}
++.messages-composer textarea{width:100%;border:1px solid #dce3d7;border-radius:12px;padding:12px;font:inherit;background:#fffefa;color:inherit;resize:vertical}
++html[data-theme="dark"] .messages-row{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
++html[data-theme="dark"] .bubble{background:#22403a;color:#f8f6f0}
++html[data-theme="dark"] .bubble.mine{background:#4fb59b;color:#0b1f1a}
++html[data-theme="dark"] .messages-composer textarea{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
+diff --git a/src/components/pilot.css b/src/components/pilot.css
+index 48167c5..594cc04 100644
+--- a/src/components/pilot.css
++++ b/src/components/pilot.css
+@@ -80,3 +80,5 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
+     box-shadow: none;
+   }
+ }
++.pilot-messages-bar{display:flex;justify-content:flex-end;padding:6px 16px 0}
++.pilot-messages-bar a{font-size:.85rem;color:inherit;text-decoration:none;border-bottom:1px solid currentColor;padding-bottom:1px}
+diff --git a/src/lib/threads.ts b/src/lib/threads.ts
+new file mode 100644
+index 0000000..af5fa1b
+--- /dev/null
++++ b/src/lib/threads.ts
+@@ -0,0 +1,159 @@
++import {
++  collection,
++  collectionGroup,
++  doc,
++  getDoc,
++  limit,
++  onSnapshot,
++  orderBy,
++  query,
++  setDoc,
++  where,
++} from "firebase/firestore";
++import { auth, db } from "./firebase";
++
++/**
++ * The conversation between a patient and a clinic.
++ *
++ * One thread per patient per clinic, stored at clinics/{clinicId}/threads/{patientUid},
++ * so the clinic boundary is the same membership check the bookings use. The rules make
++ * clinic-to-clinic and patient-to-patient reads impossible; see firestore.rules.
++ */
++
++export type Thread = {
++  patientUid: string;
++  clinicId: string;
++  patientName: string;
++  status: "open" | "closed";
++  createdAt: number;
++  updatedAt: number;
++  lastMessageAt: number;
++};
++
++export type ThreadMessage = {
++  id: string;
++  threadId: string;
++  clinicId: string;
++  senderRole: "patient" | "clinic" | "assistant";
++  senderUid: string;
++  body: string;
++  createdAt: number;
++  readAt: number | null;
++};
++
++const MESSAGE_MAX = 2000;
++const threadDoc = (clinicId: string, patientUid: string) => doc(db, `clinics/${clinicId}/threads/${patientUid}`);
++const messagesCol = (clinicId: string, patientUid: string) =>
++  collection(db, `clinics/${clinicId}/threads/${patientUid}/messages`);
++
++export const messageTooLong = (body: string) => body.trim().length > MESSAGE_MAX;
++
++/** The signed-in patient's own thread at one clinic, opened if it does not exist yet. */
++export async function ensureMyThread(clinicId: string, patientName: string): Promise<void> {
++  const user = auth.currentUser;
++  if (!user) throw Error("Sign in first");
++  const ref = threadDoc(clinicId, user.uid);
++  const existing = await getDoc(ref);
++  const now = Date.now();
++  if (existing.exists()) {
++    await setDoc(ref, { updatedAt: now }, { merge: true });
++    return;
++  }
++  await setDoc(ref, {
++    patientUid: user.uid,
++    clinicId,
++    patientName: patientName.trim().slice(0, 100),
++    status: "open",
++    createdAt: now,
++    updatedAt: now,
++    lastMessageAt: now,
++  });
++}
++
++/** Every thread this patient has, across clinics: the collection-group read the rules allow. */
++export function watchMyThreads(onRows: (threads: Thread[]) => void): () => void {
++  const user = auth.currentUser;
++  if (!user) return () => {};
++  return onSnapshot(
++    query(collectionGroup(db, "threads"), where("patientUid", "==", user.uid)),
++    (snap) => onRows(snap.docs.map((d) => d.data() as Thread).sort((a, b) => b.lastMessageAt - a.lastMessageAt)),
++    () => onRows([]),
++  );
++}
++
++/** One clinic's threads, for its own staff only. */
++export function watchClinicThreads(clinicId: string, onRows: (threads: Thread[]) => void): () => void {
++  return onSnapshot(
++    query(collection(db, `clinics/${clinicId}/threads`), orderBy("lastMessageAt", "desc"), limit(100)),
++    (snap) => onRows(snap.docs.map((d) => d.data() as Thread)),
++    () => onRows([]),
++  );
++}
++
++export function watchMessages(
++  clinicId: string,
++  patientUid: string,
++  onRows: (messages: ThreadMessage[]) => void,
++): () => void {
++  return onSnapshot(
++    query(messagesCol(clinicId, patientUid), orderBy("createdAt", "asc"), limit(200)),
++    (snap) => onRows(snap.docs.map((d) => d.data() as ThreadMessage)),
++    () => onRows([]),
++  );
++}
++
++async function writeMessage(
++  clinicId: string,
++  patientUid: string,
++  role: "patient" | "clinic",
++  body: string,
++): Promise<void> {
++  const user = auth.currentUser;
++  if (!user) throw Error("Sign in first");
++  const text = body.trim();
++  if (!text) throw Error("Empty message");
++  if (text.length > MESSAGE_MAX) throw Error("Message too long");
++  const now = Date.now();
++  const ref = doc(messagesCol(clinicId, patientUid));
++  await setDoc(ref, {
++    id: ref.id,
++    threadId: patientUid,
++    clinicId,
++    senderRole: role,
++    senderUid: user.uid,
++    body: text,
++    createdAt: now,
++    readAt: null,
++  });
++  // The thread carries the ordering the inbox sorts by. Only the two timestamps move.
++  const threadRef = threadDoc(clinicId, patientUid);
++  const current = await getDoc(threadRef);
++  if (current.exists()) {
++    await setDoc(threadRef, { lastMessageAt: now, updatedAt: now }, { merge: true });
++  }
++}
++
++export const sendPatientMessage = (clinicId: string, body: string) => {
++  const user = auth.currentUser;
++  if (!user) throw Error("Sign in first");
++  return writeMessage(clinicId, user.uid, "patient", body);
++};
++
++export const sendClinicMessage = (clinicId: string, patientUid: string, body: string) =>
++  writeMessage(clinicId, patientUid, "clinic", body);
++
++/** Clinic names for the threads a patient holds, from the public directory documents. */
++export async function clinicNames(ids: string[]): Promise<Record<string, string>> {
++  const out: Record<string, string> = {};
++  await Promise.all(
++    ids.map(async (id) => {
++      try {
++        const snap = await getDoc(doc(db, `clinicDirectory/${id}`));
++        if (snap.exists()) out[id] = String(snap.data().name || "");
++      } catch {
++        /* not listed: the screen shows the id instead of a name */
++      }
++    }),
++  );
++  return out;
++}
+-- 
+2.34.1
+

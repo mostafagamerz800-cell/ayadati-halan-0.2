@@ -1,0 +1,16 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push("PAGEERROR " + e.message.slice(0, 120)));
+p.on("response", (r) => { if (r.status() >= 400) errs.push("HTTP" + r.status() + " " + r.url().slice(0, 70)); });
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(4000);
+console.log("DOORS", await p.getByRole("button", { name: "مريض جديد؟ اعمل حساب", exact: true }).count());
+await p.goto(BASE + "#/directory", { waitUntil: "load" });
+await p.waitForTimeout(6000);
+console.log("DIR-CARDS", await p.locator(".clinic-card").count(), "EMPTY", (await p.locator("body").innerText()).includes("مفيش عيادات منشورة"));
+console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 3)));
+await b.close();

@@ -1,0 +1,419 @@
+From 81d4f3bb6a5e022ae66794e358098d0887cf4af1 Mon Sep 17 00:00:00 2001
+From: agent <agent@local>
+Date: Mon, 14 Dec 2026 14:50:07 +0200
+Subject: [PATCH] Bounded staff queue read; clinic mobile removed from every
+ patient-facing surface
+
+---
+ qa/pilot/shot-directory.mjs         |   8 +-
+ qa/pilot/shot-staff-phone.mjs       | 130 ++++++++++++++++++++++++++++
+ src/components/ClinicExperience.tsx |  55 +-----------
+ src/components/PublicDirectory.tsx  |  12 +--
+ src/lib/devSync.ts                  |  11 ++-
+ src/lib/pilotBackend.ts             |  19 ++--
+ 6 files changed, 161 insertions(+), 74 deletions(-)
+ create mode 100644 qa/pilot/shot-staff-phone.mjs
+
+diff --git a/qa/pilot/shot-directory.mjs b/qa/pilot/shot-directory.mjs
+index 29ef2a0..ec86d6c 100644
+--- a/qa/pilot/shot-directory.mjs
++++ b/qa/pilot/shot-directory.mjs
+@@ -18,9 +18,9 @@ await env.withSecurityRulesDisabled(async (c) => {
+     address, mapsUrl: maps, specialtyId, specialtyCustom: custom,
+   });
+   await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", "internal-medicine", "", "١٢ شارع التحرير، الدقي، الجيزة", "https://maps.app.goo.gl/nile1", "09:00", "17:00", 20));
+-  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1", phone: "+201000000001", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
++  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
+   await setDoc(doc(f, "clinics/clinic-sport"), clinic("clinic-sport", "عيادة الحركة", "other", "طب رياضي", "٥ شارع ٩، المعادي، القاهرة", "https://maps.app.goo.gl/sport2", "16:00", "21:00", 30));
+-  await setDoc(doc(f, "clinicDirectory/clinic-sport"), { id: "clinic-sport", name: "عيادة الحركة", specialtyId: "other", specialtyCustom: "طب رياضي", address: "٥ شارع ٩، المعادي، القاهرة", mapsUrl: "https://maps.app.goo.gl/sport2", phone: "+201000000002", openFrom: "16:00", openTo: "21:00", slotMinutes: 30, updatedAt: 1 });
++  await setDoc(doc(f, "clinicDirectory/clinic-sport"), { id: "clinic-sport", name: "عيادة الحركة", specialtyId: "other", specialtyCustom: "طب رياضي", address: "٥ شارع ٩، المعادي، القاهرة", mapsUrl: "https://maps.app.goo.gl/sport2", openFrom: "16:00", openTo: "21:00", slotMinutes: 30, updatedAt: 1 });
+   await setDoc(doc(f, "clinics/clinic-off"), clinic("clinic-off", "عيادة مقفولة", "cardiology", "", "الجيزة", "", "10:00", "14:00", 15, "suspended"));
+ });
+ mkdirSync("/downloads/ayadati-directory", { recursive: true });
+@@ -65,7 +65,9 @@ try {
+     const title = await page.locator(".directory-clinic-page h1").innerText();
+     const facts = await page.locator(".directory-facts dd").allInnerTexts();
+     const mapHref = await page.locator(".directory-actions a").first().getAttribute("href");
+-    console.log(`CLINIC-${width}: title=${title} facts=${JSON.stringify(facts)} map=${mapHref}`);
++    const pageText = await page.locator("body").innerText();
++    const leaks = ["+201000000001", "tel:"].filter((needle) => pageText.includes(needle));
++    console.log(`CLINIC-${width}: title=${title} facts=${JSON.stringify(facts)} map=${mapHref} phoneLeak=${JSON.stringify(leaks)}`);
+     await page.evaluate(() => document.fonts.ready);
+     await page.screenshot({ path: `/downloads/ayadati-directory/clinic-${width}.png`, fullPage: true });
+     await ctx.close();
+diff --git a/qa/pilot/shot-staff-phone.mjs b/qa/pilot/shot-staff-phone.mjs
+new file mode 100644
+index 0000000..768767a
+--- /dev/null
++++ b/qa/pilot/shot-staff-phone.mjs
+@@ -0,0 +1,130 @@
++// Staff portals (doctor and reception) at phone width and at desktop width.
++// Also exercises the bounded staff queue read with real bookings in it.
++import { spawn } from "node:child_process";
++import { chromium } from "playwright";
++import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
++import { doc, setDoc } from "firebase/firestore";
++import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
++
++const env = await initializeTestEnvironment({
++  projectId: "demo-ayadati-secure",
++  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
++});
++mkdirSync("/downloads/ayadati-staff-phone", { recursive: true });
++
++const previous = readFileSync("index.html");
++copyFileSync("index.source.html", "index.html");
++const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4178", "--strictPort"], {
++  stdio: "ignore",
++  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
++});
++const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
++
++// Create the reception account through the auth emulator's REST API so we hold its uid.
++async function createUser(email, password) {
++  const res = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
++    method: "POST", headers: { "content-type": "application/json" },
++    body: JSON.stringify({ email, password, returnSecureToken: true }),
++  });
++  const body = await res.json();
++  if (!body.localId) console.log("AUTH-SIGNUP-FAILED:", JSON.stringify(body).slice(0, 200));
++  return body.localId || "";
++}
++
++try {
++  let ready = false;
++  for (let i = 0; i < 80; i++) {
++    try { if ((await fetch("http://127.0.0.1:4178")).ok) { ready = true; break; } } catch {}
++    await new Promise((r) => setTimeout(r, 250));
++  }
++  if (!ready) throw Error("vite did not start");
++
++  for (const width of [390, 1280]) {
++    await env.clearFirestore();
++    const docEmail = `staff-doc-${width}@example.invalid`;
++    const recEmail = `staff-rec-${width}@example.invalid`;
++
++    // --- doctor: create the clinic the way a doctor does ---
++    const dctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++    const dpage = await dctx.newPage();
++    dpage.on("pageerror", (e) => console.log(`PAGEERROR-${width}:`, e.message));
++    await dpage.goto("http://127.0.0.1:4178/#/portals");
++    await dpage.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++    await dpage.getByRole("button", { name: "حساب جديد", exact: true }).click();
++    await dpage.locator("#auth-name").fill("د. أحمد سامي");
++    await dpage.locator("#auth-email").fill(docEmail);
++    await dpage.locator("#auth-password").fill("StaffPassword123456");
++    await dpage.getByRole("button", { name: "إنشاء حساب", exact: true }).click();
++    await dpage.locator('[data-portal="patient"]').waitFor({ timeout: 30000 });
++    await dpage.goto("http://127.0.0.1:4178/#/join");
++    await dpage.locator("#clinic-name").fill("عيادة النيل");
++    await dpage.locator("#clinic-doctor").fill("د. أحمد سامي");
++    await dpage.locator("#clinic-specialty").selectOption({ index: 1 });
++    await dpage.locator("#clinic-address").fill("١٢ شارع التحرير، الدقي، الجيزة");
++    await dpage.locator("#clinic-maps").fill("https://maps.app.goo.gl/abc123");
++    await dpage.locator("#clinic-phone").fill("01012345678");
++    await dpage.locator(".auth-submit").click();
++    await dpage.locator('[data-portal="doctor"]').waitFor({ timeout: 30000 });
++
++    // --- seed a real queue into that clinic ---
++    let clinicId = "";
++    await env.withSecurityRulesDisabled(async (c) => {
++      const f = c.firestore();
++      const all = await f.collection("clinics").get();
++      clinicId = all.docs[0].id;
++      const now = Date.now();
++      const rows = [
++        ["b-req", "منى عبد الرحمن", "requested", null],
++        ["b-con", "سيد إبراهيم", "confirmed", 1],
++        ["b-arr", "هدى فتحي", "arrived", 2],
++        ["b-ink", "كريم مصطفى", "in-consult", 3],
++      ];
++      for (const [id, name, status, turn] of rows) {
++        await setDoc(doc(f, `clinics/${clinicId}/bookings/${id}`), {
++          id, name, type: "new", date: "", note: "", status, turn,
++          createdBy: "seed", createdAt: now, updatedAt: now, lastActor: "seed",
++        });
++      }
++    });
++    console.log(`CLINIC-${width}:`, clinicId);
++
++    await dpage.goto("http://127.0.0.1:4178/#/portals");
++    await dpage.waitForTimeout(2500);
++    const docOverflow = await dpage.evaluate(() => ({ scroll: document.documentElement.scrollWidth, view: window.innerWidth }));
++    const docText = (await dpage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 260);
++    console.log(`DOCTOR-${width}: overflow=${docOverflow.scroll - docOverflow.view} text="${docText}"`);
++    await dpage.evaluate(() => document.fonts.ready);
++    await dpage.screenshot({ path: `/downloads/ayadati-staff-phone/doctor-${width}.png`, fullPage: true });
++
++    // --- reception: second account, made receptionist of that clinic ---
++    const rctx = await browser.newContext({ viewport: { width, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
++    const rpage = await rctx.newPage();
++    rpage.on("pageerror", (e) => console.log(`PAGEERROR-REC-${width}:`, e.message));
++    const recUid = await createUser(recEmail, "StaffPassword123456");
++    if (!recUid) throw Error("reception uid not created");
++    await env.withSecurityRulesDisabled(async (c) => {
++      const f = c.firestore();
++      await setDoc(doc(f, `clinics/${clinicId}/members/${recUid}`), { role: "receptionist", createdAt: Date.now() });
++    });
++    console.log(`REC-UID-${width}:`, recUid ? "found" : "MISSING");
++    await rpage.goto(`http://127.0.0.1:4178/?clinic=${clinicId}#/portals`);
++    await rpage.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
++    await rpage.locator("#auth-email").fill(recEmail);
++    await rpage.locator("#auth-password").fill("StaffPassword123456");
++    await rpage.locator(".auth-submit").click();
++    await rpage.locator('[data-portal="receptionist"], [data-portal="doctor"]').first().waitFor({ timeout: 30000 });
++    await rpage.waitForTimeout(2500);
++    const recOverflow = await rpage.evaluate(() => ({ scroll: document.documentElement.scrollWidth, view: window.innerWidth }));
++    const recText = (await rpage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 260);
++    console.log(`REC-${width}: overflow=${recOverflow.scroll - recOverflow.view} text="${recText}"`);
++    await rpage.evaluate(() => document.fonts.ready);
++    await rpage.screenshot({ path: `/downloads/ayadati-staff-phone/reception-${width}.png`, fullPage: true });
++    await dctx.close();
++    await rctx.close();
++  }
++} finally {
++  await browser.close();
++  vite.kill("SIGTERM");
++  writeFileSync("index.html", previous);
++  await env.cleanup();
++}
+diff --git a/src/components/ClinicExperience.tsx b/src/components/ClinicExperience.tsx
+index 5a40f6b..540f741 100644
+--- a/src/components/ClinicExperience.tsx
++++ b/src/components/ClinicExperience.tsx
+@@ -16,7 +16,6 @@ import {
+   MapPin,
+   Menu,
+   MessageCircle,
+-  Phone,
+   ShieldCheck,
+   SlidersHorizontal,
+   Stethoscope,
+@@ -95,10 +94,6 @@ export function ClinicExperience({
+   const reviews = config.verified
+     ? config.reviews.filter((review) => review.consent)
+     : [];
+-  const phone = branches.find((branch) =>
+-    /^\+?\d[\d\s-]{6,}$/.test(branch.phone || ""),
+-  )?.phone;
+-  const hasContact = !!(phone || (config.verified && config.whatsappNumber));
+   useEffect(() => {
+     const handleHash = () => {
+       setRoute(parseRoute());
+@@ -182,30 +177,6 @@ export function ClinicExperience({
+       {subtitle && <p>{subtitle}</p>}
+     </div>
+   );
+-  const ContactButtons = () => (
+-    <>
+-      {phone && (
+-        <a
+-          className="clinic-button secondary"
+-          href={`tel:${phone.replace(/\s/g, "")}`}
+-        >
+-          <Phone size={18} />
+-          {translate(lang, "text_c3c4b55f82")}
+-        </a>
+-      )}
+-      {config.verified && config.whatsappNumber && (
+-        <a
+-          className="clinic-button whatsapp"
+-          target="_blank"
+-          rel="noreferrer"
+-          href={`https://wa.me/${config.whatsappNumber.replace(/\D/g, "")}`}
+-        >
+-          <MessageCircle size={18} />
+-          {translate(lang, "text_fcb966ac8f")}
+-        </a>
+-      )}
+-    </>
+-  );
+   const Branches = () =>
+     branches.length ? (
+       <div className="clinic-grid branch-grid">
+@@ -246,14 +217,6 @@ export function ClinicExperience({
+                   {translate(lang, "text_3a525fd2d4")}
+                 </a>
+               )}
+-              {branch.phone && (
+-                <a
+-                  href={`tel:${branch.phone}`}
+-                  className="clinic-button secondary"
+-                >
+-                  {translate(lang, "text_c65b4f6f9c")}
+-                </a>
+-              )}
+               <button className="clinic-button primary" onClick={book}>
+                 {translate(lang, "text_27dd340fe5")}
+               </button>
+@@ -963,18 +926,9 @@ export function ClinicExperience({
+               <section className="clinic-section">
+                 <div className="clinic-container prose-card">
+                   <MessageCircle size={32} />
+-                  <h2>
+-                    {hasContact
+-                      ? translate(lang, "text_37cdd99867")
+-                      : translate(lang, "text_8774daa4ad")}
+-                  </h2>
+-                  <p>
+-                    {hasContact
+-                      ? translate(lang, "text_b07c621e5e")
+-                      : translate(lang, "text_c03f52bd56")}
+-                  </p>
++                  <h2>{translate(lang, "text_8774daa4ad")}</h2>
++                  <p>{translate(lang, "text_c03f52bd56")}</p>
+                   <div className="card-actions">
+-                    <ContactButtons />
+                     <button className="clinic-button primary" onClick={book}>
+                       {translate(lang, "text_989f916151")}
+                     </button>
+@@ -1185,11 +1139,6 @@ export function ClinicExperience({
+           </div>
+         )}
+       </div>
+-      {hasContact && route !== "book" && (
+-        <div className="clinic-floating-contact">
+-          <ContactButtons />
+-        </div>
+-      )}
+       {route !== "book" && !modal && !(route === "home" && heroBookingInView) && (
+         <div className="mobile-book-bar">
+           <button className="clinic-button primary" onClick={book}>
+diff --git a/src/components/PublicDirectory.tsx b/src/components/PublicDirectory.tsx
+index bb4f149..c73c280 100644
+--- a/src/components/PublicDirectory.tsx
++++ b/src/components/PublicDirectory.tsx
+@@ -92,8 +92,6 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+                   <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
+                 </div>
+                 <div>
+-                  <dt>{ar ? "الموبايل" : "Mobile"}</dt>
+-                  <dd><span className="ltr" dir="ltr">{open.phone || "—"}</span></dd>
+                 </div>
+               </dl>
+               <div className="directory-actions">
+@@ -103,17 +101,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }:
+                     {ar ? "الموقع على الخريطة" : "Open in Maps"}
+                   </a>
+                 )}
+-                {open.phone && (
+-                  <a className="clinic-button secondary" href={`tel:${open.phone}`}>
+-                    <Phone size={18} />
+-                    {ar ? "اتصل بالعيادة" : "Call the clinic"}
+-                  </a>
+-                )}
+               </div>
+               <p className="directory-note">
+                 {ar
+-                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. للعيادة دي، كلمها على الرقم اللي فوق."
+-                  : "Online booking still runs on the pilot clinic only. For this clinic, call the number above."}
++                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. حجز العيادة دي أونلاين لسه مش متاح."
++                  : "Online booking still runs on the pilot clinic only. Online booking at this clinic is not open yet."}
+               </p>
+             </article>
+           </div>
+diff --git a/src/lib/devSync.ts b/src/lib/devSync.ts
+index 104dc57..f63095e 100644
+--- a/src/lib/devSync.ts
++++ b/src/lib/devSync.ts
+@@ -42,6 +42,7 @@ export const MVP_STORE_KEY = 'ayadati_mvp_bookings_v1';
+ const MVP_LAST_KEY = 'ayadati_mvp_last_booking_v1';
+ const MVP_CHANNEL = 'ayadati_mvp_sync_v1';
+ 
++const DEMO_QUEUE_DAYS = 30, DEMO_QUEUE_LIMIT = 300;
+ let bc: BroadcastChannel | null = null;
+ function channel(): BroadcastChannel | null {
+   if (typeof BroadcastChannel === 'undefined') return null;
+@@ -126,7 +127,11 @@ async function initFs(): Promise<void> {
+       fsAuthUid = auth.currentUser?.uid ?? null;
+       fsApi = fs;
+       (window as any).__mvpAuthUid = fsAuthUid;
+-      fs.onSnapshot(fs.collection(fsDb, FS_COL), (snap) => {
++      // Bounded window, same as the pilot backend: the newest DEMO_QUEUE_LIMIT bookings
++      // from the last DEMO_QUEUE_DAYS days instead of the whole collection.
++      fs.onSnapshot(fs.query(fs.collection(fsDb, FS_COL),
++        fs.where('createdAt','>=',Date.now()-DEMO_QUEUE_DAYS*86400000),
++        fs.orderBy('createdAt','desc'), fs.limit(DEMO_QUEUE_LIMIT)), (snap) => {
+         fsCache = snap.docs.map((d) => d.data() as MvpBooking);
+         const first = !fsReady;
+         fsReady = true;
+@@ -168,7 +173,9 @@ async function initFs(): Promise<void> {
+ // cache never drifts from the rules-enforced truth.
+ async function fsRefreshCache() {
+   if (fsListDenied) return; // patient path: nothing staff-shaped to refresh
+-  const snap = await fsApi.getDocs(fsApi.collection(fsDb, FS_COL));
++  const snap = await fsApi.getDocs(fsApi.query(fsApi.collection(fsDb, FS_COL),
++    fsApi.where('createdAt','>=',Date.now()-DEMO_QUEUE_DAYS*86400000),
++    fsApi.orderBy('createdAt','desc'), fsApi.limit(DEMO_QUEUE_LIMIT)));
+   fsCache = snap.docs.map((d: any) => d.data() as MvpBooking);
+   localListeners.forEach((fn) => fn());
+ }
+diff --git a/src/lib/pilotBackend.ts b/src/lib/pilotBackend.ts
+index 7eabcda..41c13b1 100644
+--- a/src/lib/pilotBackend.ts
++++ b/src/lib/pilotBackend.ts
+@@ -1,6 +1,6 @@
+ import {normalizeEgyptianMobile} from './egyptianMobile';
+ import {onAuthStateChanged} from 'firebase/auth';
+-import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
++import {collection,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+ import {auth,db} from './firebase';
+ import type {MvpBooking} from './devSync';
+ import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
+@@ -28,6 +28,7 @@ async function resolveClinic(uid: string): Promise<string> {
+   if (validId(requested)) return requested;
+   return DEFAULT_CLINIC;
+ }
++const QUEUE_DAYS=30, QUEUE_LIMIT=300;
+ let cache:MvpBooking[]=[], role='patient', stop=()=>{}, error='', generation=0, ready=false, pendingWrites=false;
+ const listeners=new Set<()=>void>();
+ const emit=()=>listeners.forEach(f=>f());
+@@ -61,7 +62,12 @@ if(PILOT) onAuthStateChanged(auth,async user=>{
+   const uid=user.uid; clinicId=await resolveClinic(uid); const nextRole=await loadPilotRole(uid);
+   if(current!==generation||auth.currentUser?.uid!==uid)return;
+   role=nextRole;
+-  const source=role==='patient'?query(bookings(),where('createdBy','==',uid)):bookings();
++  const source=role==='patient'
++   ? query(bookings(),where('createdBy','==',uid))
++   // Staff read a bounded window: the newest QUEUE_LIMIT bookings from the last
++   // QUEUE_DAYS days. Watching the whole collection grows without limit and costs a
++   // read for every booking a clinic has ever taken.
++   : query(bookings(),where('createdAt','>=',Date.now()-QUEUE_DAYS*86400000),orderBy('createdAt','desc'),limit(QUEUE_LIMIT));
+   stop=onSnapshot(source,{includeMetadataChanges:true},s=>{if(current!==generation||auth.currentUser?.uid!==uid)return;cache=s.docs.map(x=>x.data() as MvpBooking);ready=true;pendingWrites=s.metadata.hasPendingWrites;emit();},()=>{if(current!==generation)return;cache=[];ready=false;pendingWrites=false;error='تعذر تحميل الحجوزات. البيانات مش متاحة من الجهاز ده حاليًا.';emit();});
+   emit();
+  } catch {if(current!==generation)return;error='تعذر التحقق من صلاحية الحساب. مش هنعرض بيانات عيادة.';emit();}
+@@ -225,18 +231,19 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
+   batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:cleanDoctorName(clinic.doctorName),phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
+   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
+   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
+-  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
++  // The directory document is world-readable, so the clinic mobile stays out of it.
++ batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+   await batch.commit();
+  });
+ }
+-export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string;openFrom:string;openTo:string;slotMinutes:number};
++export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;openFrom:string;openTo:string;slotMinutes:number};
+ export async function listDirectory():Promise<DirectoryEntry[]>{
+  try{
+   const snap=await getDocs(collection(db,'clinicDirectory'));
+   return snap.docs.map(d=>{const x=d.data();return{
+    id:String(x.id||d.id),name:String(x.name||''),
+    specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
+-   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
++   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),
+    openFrom:String(x.openFrom||''),openTo:String(x.openTo||''),slotMinutes:Number(x.slotMinutes||0),
+   };});
+  }catch{return [];}
+@@ -325,7 +332,7 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
+   });
+   if(user.emailVerified && String(c.status||'')==='active'){
+    batch.set(doc(db,`clinicDirectory/${input.id}`),{
+-    id:input.id,name,phone,address,mapsUrl:maps,
++    id:input.id,name,address,mapsUrl:maps,
+     specialtyId:input.specialtyId,specialtyCustom,
+     slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
+     updatedAt:now,
+-- 
+2.34.1
+

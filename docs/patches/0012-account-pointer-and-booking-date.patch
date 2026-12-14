@@ -1,0 +1,90 @@
+From 4a30bf9788ee18244ab2f6cd34c4be37f3db3929 Mon Sep 17 00:00:00 2001
+From: Ayadati agent <agent@ayadati.local>
+Date: Mon, 14 Dec 2026 14:35:25 +0200
+Subject: [PATCH 2/2] rules: the account pointer names a real clinic and a real
+ role, and a booking's date is a date
+
+Two leftovers from the rules review.
+
+11. users/{uid} could point at a clinic that does not exist, and an admin could
+    write a role the account does not hold there. The pointer now has to match the
+    membership document that actually exists, so the app cannot be routed to a
+    clinic the account is not part of. The self-signup batch still works because
+    it writes the membership in the same write.
+
+12. A booking's date field was any string of up to ten characters while the slot
+    time was the authoritative field. It is now checked as a date, so a client
+    cannot store a sentence where the app prints a date.
+
+Tests: 94/94 rules tests, 35/35 probe suite (the pointer probe flipped to FIXED).
+Nothing deployed, pushed or spent.
+---
+ firestore.rules               | 7 +++++--
+ qa/pilot/probe-rules-gaps.mjs | 8 +++++---
+ qa/pilot/test-rules-v3.mjs    | 6 ++++++
+ 3 files changed, 16 insertions(+), 5 deletions(-)
+
+diff --git a/firestore.rules b/firestore.rules
+index c204217..399bf35 100644
+--- a/firestore.rules
++++ b/firestore.rules
+@@ -107,7 +107,7 @@ service cloud.firestore {
+         && d.id == id
+         && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+         && d.type in ['new', 'followup']
+-        && d.date is string && d.date.size() <= 10
++        && d.date is string && d.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$')
+         && d.note == ''
+         && d.createdBy is string && d.createdBy.size() <= 128
+         && d.lastActor is string && d.lastActor.size() <= 128
+@@ -182,7 +182,10 @@ service cloud.firestore {
+       allow create, update: if (isAdmin() || (signed() && request.auth.uid == uid
+           && request.resource.data.role == 'doctor'
+           && getAfter(clinicPath(request.resource.data.clinicId)).data.ownerUid == request.auth.uid))
+-        && validPointer(request.resource.data, uid);
++        && validPointer(request.resource.data, uid)
++        // the pointer names a clinic that exists and a role the account actually holds
++        && getAfter(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)/members/$(uid)).data.role
++           == request.resource.data.role;
+       allow delete: if isAdmin();
+     }
+ 
+diff --git a/qa/pilot/probe-rules-gaps.mjs b/qa/pilot/probe-rules-gaps.mjs
+index 786d0ba..f59a01c 100644
+--- a/qa/pilot/probe-rules-gaps.mjs
++++ b/qa/pilot/probe-rules-gaps.mjs
+@@ -181,9 +181,11 @@ try{
+     return b.commit();
+   })()));
+ 
+-  // ---- 10. OPEN: an admin writes an account pointer to a clinic that does not exist ----
+-  await ok('OPEN an admin points an account at a clinic that does not exist',
+-    assertSucceeds(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
++  // ---- 10. FIXED: the account pointer must name a real clinic and a role it holds ----
++  await ok('FIXED an admin cannot point an account at a clinic that does not exist',
++    assertFails(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
++  await ok('FIXED an admin cannot point an account at a role it does not hold',
++    assertFails(setDoc(doc(admin,'users/pb'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
+ 
+   // ---- 11. FIXED: suspension takes the public listing with it ----
+   await ok('FIXED suspending a clinic without removing its listing is refused',
+diff --git a/qa/pilot/test-rules-v3.mjs b/qa/pilot/test-rules-v3.mjs
+index f14608c..86f5ba7 100644
+--- a/qa/pilot/test-rules-v3.mjs
++++ b/qa/pilot/test-rules-v3.mjs
+@@ -184,6 +184,12 @@ try{
+   await ok('a plain doctor name is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('أحمد سامي'))));
+   await ok('a name that merely starts with the same letter is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('دينا سامي'))));
+ 
++  // ---- 14. the account pointer and the booking date ----
++  await ok('an admin cannot point an account at a clinic that does not exist',assertFails(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
++  await ok('an admin cannot point an account at a role it does not hold',assertFails(setDoc(doc(admin,'users/pb'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
++  await ok('an admin points an account at the role it does hold',assertSucceeds(setDoc(doc(admin,'users/ra'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
++  await ok('a booking with a free-text date is refused',assertFails((async()=>{const f=pa;const at=future+40*DAY;const b=writeBatch(f);b.set(doc(f,'clinics/clinic-a/bookings/bad-date'),{...booking('bad-date','pa',at),date:'بكرة الصبح'});b.set(doc(f,`clinics/clinic-a/slots/${slotId(at)}`),{bookingId:'bad-date',slotAt:at,createdAt:1});b.set(doc(f,'clinics/clinic-a/bookings/bad-date/private/contact'),{phone:'+201012345678',updatedAt:1});return b.commit();})()));
++
+   console.log(`\n${pass} passed, ${fails.length} failed`);
+   if(fails.length) console.log('FAILED:',fails.join(' | '));
+ } finally {
+-- 
+2.34.1
+
