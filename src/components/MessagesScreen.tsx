@@ -303,6 +303,13 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                   ? bookingNames[activePatient] || activeThread?.patientName || "مريض"
                   : names[activeClinic] || activeClinic}
               </h2>
+              {activeClinicNotice && (
+                <div className="thread-notice">
+                  <span className="notice-kind">{noticeKindLabel(activeClinicNotice.kind, true)}</span>
+                  <strong>{activeClinicNotice.title}</strong>
+                  {activeClinicNotice.body && <span>{activeClinicNotice.body}</span>}
+                </div>
+              )}
               {messages === null && <p role="status">جاري تحميل الرسائل...</p>}
               {messages !== null && messages.length === 0 && <p className="directory-empty">مفيش رسائل لسه. اكتب أول رسالة.</p>}
               {messages !== null && messages.length > 0 && (
