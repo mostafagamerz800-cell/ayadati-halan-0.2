@@ -7,7 +7,7 @@ import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { FeedbackScreen } from "./FeedbackScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
-import { ensureOwnerDoctor, pilotClinicId, pilotClinicMissing, pilotClinicName, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
+import { ensureOwnerDoctor, listClinicDoctors, pilotClinicId, pilotClinicMissing, pilotClinicName, pilotSeesAllDoctors, watchMyBookingsAcrossClinics, type ClinicDoctor } from "../lib/pilotBackend";
 import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
@@ -51,6 +51,8 @@ export function PilotApp() {
   const [lang, setLang] = useState<"ar" | "en">("ar");
   const operation = useRef({ epoch: 0, busy: false });
   const [isAdmin, setIsAdmin] = useState(false);
+  const [doctors, setDoctors] = useState<ClinicDoctor[]>([]);
+  const [queueDoctor, setQueueDoctor] = useState("");
   useEffect(() => {
     let alive = true;
     if (!firebaseUser) {
@@ -425,8 +427,22 @@ export function PilotApp() {
         />
       </>
     );
+  // Owner and reception see every doctor's queue, so they get a filter; a doctor sees their own.
+  const staffView = role !== "patient";
+  const canFilterDoctors = staffView && pilotSeesAllDoctors();
+  useEffect(() => {
+    if (!canFilterDoctors) return;
+    void listClinicDoctors()
+      .then(setDoctors)
+      .catch(() => setDoctors([]));
+  }, [canFilterDoctors, currentUser?.uid]);
   const rows = (() => {
     const base = pilotBookings();
+    if (canFilterDoctors && queueDoctor) {
+      return [...base]
+        .filter((booking) => (booking as unknown as { doctorId?: string }).doctorId === queueDoctor)
+        .sort((a, b) => b.createdAt - a.createdAt);
+    }
     if (role !== "patient") return [...base].sort((a, b) => b.createdAt - a.createdAt);
     const byId = new Map(base.map((booking) => [booking.id, booking] as const));
     crossClinicRows.forEach((booking) => byId.set(booking.id, booking));
@@ -442,6 +458,21 @@ export function PilotApp() {
   return (
     <div className="pilot-app">
       {chrome}
+      {canFilterDoctors && doctors.length > 1 && (
+        <div className="pilot-messages-bar" dir="rtl" style={{ gap: 10 }}>
+          <label htmlFor="queue-doctor" style={{ fontWeight: 700 }}>
+            طابور:
+          </label>
+          <select id="queue-doctor" value={queueDoctor} onChange={(event) => setQueueDoctor(event.target.value)}>
+            <option value="">كل الدكاترة</option>
+            {doctors.map((doctor) => (
+              <option key={doctor.id} value={doctor.id}>
+                {doctor.name}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
       {(busy || pilotPendingWrites()) && (
         <div className="portal-pending" dir="rtl" role="status">
           جاري حفظ التغيير. استنى تأكيد الحفظ، ومتقفلش الصفحة.

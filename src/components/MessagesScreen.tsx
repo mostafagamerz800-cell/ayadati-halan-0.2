@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../lib/firebase";
 import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
-import { addPilotBooking, availableSlots, listDirectory, pilotBookings, type DirectoryEntry, type Slot } from "../lib/pilotBackend";
+import { addPilotBooking, availableSlots, listClinicDoctors, listDirectory, pilotBookings, type ClinicDoctor, type DirectoryEntry, type Slot } from "../lib/pilotBackend";
 import {
   clinicNames,
   ensureMyThread,
@@ -154,6 +154,8 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
   const [bookingOpen, setBookingOpen] = useState(false);
   const [bookDay, setBookDay] = useState(todayKey);
   const [bookSlots, setBookSlots] = useState<Slot[] | null>(null);
+  const [doctors, setDoctors] = useState<ClinicDoctor[]>([]);
+  const [bookDoctor, setBookDoctor] = useState("");
   const [bookSlot, setBookSlot] = useState("");
   const [bookAt, setBookAt] = useState(0);
   const [bookPhone, setBookPhone] = useState("");
@@ -174,15 +176,25 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
     setBookSlots(null);
     setBookSlot("");
     setBookAt(0);
-    availableSlots(bookDay, clinicId)
+    void listClinicDoctors(clinicId)
+      .then((rows) => {
+        setDoctors(rows);
+        setBookDoctor((current) => (current && rows.some((r) => r.id === current) ? current : rows.length === 1 ? rows[0].id : ""));
+      })
+      .catch(() => setDoctors([]));
+    availableSlots(bookDay, clinicId, bookDoctor || undefined)
       .then(setBookSlots)
       .catch(() => setBookSlots([]));
-  }, [bookingOpen, bookDay, clinicId, staff]);
+  }, [bookingOpen, bookDay, bookDoctor, clinicId, staff]);
 
   const bookForPatient = async () => {
     if (!staff || !activePatient) return;
     setBookError("");
     setBookDone("");
+    if (!bookDoctor) {
+      setBookError("اختار الدكتور اللي المريض هيكشف عنده.");
+      return;
+    }
     if (!bookSlot) {
       setBookError("اختار ميعاد الأول.");
       return;
@@ -202,6 +214,8 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
           note: "",
           slotId: bookSlot,
           slotAt: bookAt,
+          doctorId: bookDoctor,
+          doctorName: doctors.find((d) => d.id === bookDoctor)?.name || "",
         },
         clinicId,
         activePatient,
@@ -353,6 +367,18 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                   ) : (
                     <div className="thread-booking-panel">
                       <h3>احجز للمريض</h3>
+                      {doctors.length > 1 && (
+                        <label className="directory-filter" htmlFor="thread-booking-doctor">
+                          الدكتور
+                          <select id="thread-booking-doctor" value={bookDoctor} onChange={(event) => setBookDoctor(event.target.value)}>
+                            <option value="">اختار الدكتور</option>
+                            {doctors.map((doctor) => (
+                              <option key={doctor.id} value={doctor.id}>{doctor.name}</option>
+                            ))}
+                          </select>
+                        </label>
+                      )}
+                      {doctors.length === 1 && <p className="field-hint">الحجز مع {doctors[0].name}</p>}
                       <label className="directory-filter" htmlFor="thread-booking-day">
                         <span>اليوم</span>
                         <input id="thread-booking-day" type="date" min={todayKey} value={bookDay} onChange={(event) => setBookDay(event.target.value)} />

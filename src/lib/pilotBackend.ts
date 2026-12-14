@@ -459,7 +459,11 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   let verified=user.emailVerified;
   try { const fresh=await user.getIdToken(true); verified=!!(fresh && (auth.currentUser?.emailVerified ?? verified)); } catch { /* keep what we have */ }
   const active=String(c.status||'')==='active';
-  if(!verified||!active) return {listed:false};
+  if(!verified||!active){
+   // A clinic that is no longer listed must not keep doctor cards in the public directory.
+   await unpublishClinicDoctorCards(input.id, []);
+   return {listed:false};
+  }
   try {
    await setDoc(doc(db,`clinicDirectory/${input.id}`),{
     id:input.id,name,address,mapsUrl:maps,
@@ -467,6 +471,18 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
     slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
     updatedAt:now,
    });
+   // One public card per doctor in the clinic, and none for a doctor who was removed or
+   // deactivated since the last save.
+   const doctors=await listClinicDoctors(input.id);
+   await unpublishClinicDoctorCards(input.id, doctors.map((d)=>d.id));
+   for(const doctor of doctors){
+    await publishDoctorCard({
+     id:`${input.id}__${doctor.id}`,doctorId:doctor.id,clinicId:input.id,
+     doctorName:doctor.name,specialtyId:doctor.specialtyId,specialtyCustom:doctor.specialtyCustom,
+     clinicName:name,address,mapsUrl:maps,openFrom:doctor.openFrom,openTo:doctor.openTo,
+     slotMinutes:doctor.slotMinutes,
+    });
+   }
    return {listed:true};
   } catch { return {listed:false}; }
  });
@@ -550,6 +566,18 @@ export async function listDoctorDirectory(): Promise<DoctorEntry[]> {
 /** Publish one doctor's public card. Called from the owner's verified save. */
 export async function publishDoctorCard(entry: DoctorEntry): Promise<void> {
   await setDoc(doc(db, 'doctorDirectory', entry.id), { ...entry, updatedAt: Date.now() });
+}
+
+/** Removes the public cards of a clinic whose doctor ids are not in `keep`. */
+export async function unpublishClinicDoctorCards(clinicId: string, keep: string[]): Promise<void> {
+  try {
+    const rows = await listDoctorDirectory();
+    for (const row of rows) {
+      if (row.clinicId === clinicId && !keep.includes(row.doctorId)) await unpublishDoctorCard(row.id);
+    }
+  } catch {
+    /* the directory may be unreadable for a moment; the next save retries */
+  }
 }
 
 export async function unpublishDoctorCard(id: string): Promise<void> {
