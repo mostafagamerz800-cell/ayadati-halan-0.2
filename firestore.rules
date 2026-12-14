@@ -14,7 +14,10 @@ rules_version = '2';
 //  5. Booking phone numbers are real Egyptian mobiles, stored normalised (+201xxxxxxxxx).
 //  6. A patient can cancel their own future appointment and nobody can cancel a past one.
 //  7. An appointment has a time, and a slot document created in the same batch makes
-//     double booking impossible without reading other patients' bookings.
+//     double booking impossible without reading other patients' bookings. The slot can
+//     only be released when the booking ends in the same write.
+//  7b. A history entry has to match the change it records: the status the booking had
+//     before the write, and the role the caller actually holds.
 //  8. Clinic presentation content and the public clinic directory are their own documents
 //     instead of code and instead of a full clinics list.
 service cloud.firestore {
@@ -292,7 +295,18 @@ service cloud.firestore {
         && validHistory(request.resource.data)
         && getAfter(bookingPath(c, id)).data.lastActor == request.auth.uid
         && getAfter(bookingPath(c, id)).data.updatedAt == request.resource.data.at
-        && getAfter(bookingPath(c, id)).data.status == request.resource.data.to;
+        && getAfter(bookingPath(c, id)).data.status == request.resource.data.to
+        // The entry has to describe the change that actually happened: the status the
+        // booking had before this write, and the capacity the caller really holds. Both
+        // used to be whatever the client sent, which made the trail shapeable.
+        && request.resource.data.from == get(bookingPath(c, id)).data.status
+        && (
+          (role(c, 'receptionist') && request.resource.data.actorRole == 'receptionist')
+          || (role(c, 'doctor') && request.resource.data.actorRole == 'doctor')
+          || (isAdmin() && request.resource.data.actorRole == 'admin')
+          || (get(bookingPath(c, id)).data.createdBy == request.auth.uid
+              && request.resource.data.actorRole == 'patient')
+        );
       allow update, delete: if false;
     }
 
@@ -320,7 +334,10 @@ service cloud.firestore {
         && validId(request.resource.data.bookingId)
         && getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
         && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId;
+      // A slot only comes back on the market when its booking ends in the same write.
+      // Deleting the lock on its own left a live booking holding a time anyone could take.
       allow delete: if signed()
+        && getAfter(bookingPath(c, resource.data.bookingId)).data.status in ['cancelled', 'no-show', 'done']
         && (resource.data.uid == request.auth.uid || role(c, 'receptionist') || isAdmin());
     }
 

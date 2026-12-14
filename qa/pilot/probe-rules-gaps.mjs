@@ -1,0 +1,164 @@
+// Rules gaps: the invariants the proposed ruleset did not hold, and what it does now.
+//
+// Two groups of expectations:
+//   FIXED / CONTROL  the rule now holds the invariant. These are regression tests.
+//   OPEN             the rule still allows this. Each one is a finding that needs a decision
+//                    or a product change, not a rule tweak I should make on my own.
+//
+// Run: node qa/pilot/node_modules/firebase-tools/lib/bin/firebase.js emulators:exec \
+//        --project demo-ayadati-secure --only firestore 'node qa/pilot/probe-rules-gaps.mjs'
+import {initializeTestEnvironment,assertSucceeds,assertFails} from '@firebase/rules-unit-testing';
+import {doc,setDoc,getDoc,getDocs,updateDoc,deleteDoc,collection,writeBatch} from 'firebase/firestore';
+import {readFileSync} from 'node:fs';
+
+const ADMIN='admin-uid';
+const SERVICE='alerts-uid';
+const env=await initializeTestEnvironment({projectId:'demo-ayadati-secure',firestore:{host:'127.0.0.1',port:8081,rules:readFileSync('firestore.rules','utf8')}});
+const db=uid=>uid?env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'}}).firestore():env.unauthenticatedContext().firestore();
+const verified=uid=>env.authenticatedContext(uid,{email_verified:true,firebase:{sign_in_provider:'password'}}).firestore();
+
+const DAY=86400000;
+const future=Date.now()+3*DAY;
+const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
+const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
+const hist=(at,uid,from,to,turn=null,role='patient')=>({at,actor:uid,actorRole:role,from,to,turn});
+
+let pass=0;const fails=[];
+const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){fails.push(name);console.log('FAIL',name,'->',String(e.message||e).split('\n')[0]);}};
+
+async function book(f,clinicId,id,uid,at){
+  const b=writeBatch(f);
+  b.set(doc(f,`clinics/${clinicId}/bookings/${id}`),booking(id,uid,at));
+  b.set(doc(f,`clinics/${clinicId}/slots/${slotId(at)}`),{bookingId:id,uid,slotAt:at,createdAt:1});
+  b.set(doc(f,`clinics/${clinicId}/bookings/${id}/private/contact`),{phone:'+201012345678',updatedAt:1});
+  b.set(doc(f,`alerts/${id}`),{clinicId,bookingId:id,createdAt:1,status:'new',handledAt:null});
+  return b.commit();
+}
+// one status change: booking + its history entry in the same batch
+async function move(f,clinicId,id,uid,from,to,role,turn=null,extra={}){
+  const at=Date.now()+Math.floor(Math.random()*5000);
+  const cur=await getDoc(doc(f,`clinics/${clinicId}/bookings/${id}`));
+  const b=writeBatch(f);
+  b.set(doc(f,`clinics/${clinicId}/bookings/${id}`),{...cur.data(),status:to,turn,updatedAt:at,lastActor:uid,...extra});
+  b.set(doc(f,`clinics/${clinicId}/bookings/${id}/history/${at}`),hist(at,uid,from,to,turn,role));
+  return {batch:b,at};
+}
+
+try{
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async c=>{
+    const f=c.firestore();
+    await setDoc(doc(f,'admins/'+ADMIN),{createdAt:1});
+    await setDoc(doc(f,'serviceAccounts/'+SERVICE),{name:'alerts',createdAt:1});
+    for(const [id,owner] of [['clinic-a','da'],['clinic-b','db'],['clinic-y','dy']]) await setDoc(doc(f,'clinics/'+id),clinic(id,owner));
+    for(const [cl,uid,r] of [['clinic-a','da','doctor'],['clinic-a','ra','receptionist'],['clinic-b','db','doctor'],['clinic-b','rb','receptionist']])
+      await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
+    await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
+    await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
+    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
+    await setDoc(doc(f,'clinics/clinic-b/bookings/b1'),booking('b1','pb',future+DAY));
+    await setDoc(doc(f,'clinics/clinic-b/bookings/b1/private/contact'),{phone:'+201012345679',updatedAt:1});
+    await setDoc(doc(f,'clinics/clinic-b/slots/'+slotId(future+DAY)),{bookingId:'b1',uid:'pb',slotAt:future+DAY,createdAt:1});
+  });
+
+  const pa=db('pa'), pb=db('pb'), da=db('da'), ra=db('ra'), admin=db(ADMIN), anon=db(null);
+  const at1=future, at2=future+3600000;
+
+  // ---- 1. FIXED: a slot lock cannot be released while its booking is still live ----
+  await book(pa,'clinic-a','a1','pa',at1);
+  await ok('FIXED a patient cannot delete their own slot lock while the booking stays live',
+    assertFails(deleteDoc(doc(pa,`clinics/clinic-a/slots/${slotId(at1)}`))));
+  await ok('FIXED a second patient cannot take a time a live booking still holds',
+    assertFails(book(pb,'clinic-a','a2','pb',at1)));
+  await ok('CONTROL cancelling and releasing the slot in one batch still works',assertSucceeds((async()=>{
+    const {batch}=await move(pa,'clinic-a','a1','pa','requested','cancelled','patient');
+    batch.delete(doc(pa,`clinics/clinic-a/slots/${slotId(at1)}`));
+    return batch.commit();
+  })()));
+  await ok('CONTROL the freed slot can then be booked by someone else',
+    assertSucceeds(book(pb,'clinic-a','a2','pb',at1)));
+
+  // ---- 2. FIXED: the audit trail records the real transition and the real role ----
+  await book(pb,'clinic-a','a3','pb',at2);
+  await ok('FIXED a receptionist cannot record from=done for a requested booking',assertFails((async()=>{
+    const {batch}=await move(ra,'clinic-a','a3','ra','done','confirmed','receptionist',1);
+    batch.set(doc(ra,'clinics/clinic-a/meta/turnCounter'),{next:2,lastBookingId:'a3'});
+    return batch.commit();
+  })()));
+  await ok('FIXED a receptionist cannot label their own change actorRole=patient',assertFails((async()=>{
+    const {batch}=await move(ra,'clinic-a','a3','ra','requested','confirmed','patient',1);
+    batch.set(doc(ra,'clinics/clinic-a/meta/turnCounter'),{next:2,lastBookingId:'a3'});
+    return batch.commit();
+  })()));
+  await ok('CONTROL a receptionist confirming with the true transition and role still works',assertSucceeds((async()=>{
+    const {batch}=await move(ra,'clinic-a','a3','ra','requested','confirmed','receptionist',1);
+    batch.set(doc(ra,'clinics/clinic-a/meta/turnCounter'),{next:2,lastBookingId:'a3'});
+    return batch.commit();
+  })()));
+  await ok('CONTROL the doctor moves the queue with actorRole=doctor',assertSucceeds((async()=>{
+    const {batch}=await move(da,'clinic-a','a3','da','confirmed','in-consult','doctor',1);
+    batch.set(doc(da,'clinics/clinic-a/meta/queueState'),{currentInConsult:'a3'});
+    return batch.commit();
+  })()));
+
+  // ---- 3. OPEN: the contact card is create-only, so a wrong number can never be fixed ----
+  await ok('OPEN a patient cannot correct their own contact phone',
+    assertFails(updateDoc(doc(pb,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345670',updatedAt:2})));
+
+  // ---- 4. OPEN: an admin reads patient phone numbers in a clinic they are not staff of ----
+  await ok('OPEN an admin reads a patient contact card anywhere',
+    assertSucceeds(getDoc(doc(admin,'clinics/clinic-b/bookings/b1/private/contact'))));
+
+  // ---- 5. OPEN: the owner has no write path to their own clinic document ----
+  await ok('OPEN a clinic owner cannot update their own clinic document',
+    assertFails(updateDoc(doc(da,'clinics/clinic-a'),{name:'اسم جديد',updatedAt:2})));
+
+  // ---- 6. OPEN: directory fields other than name and phone are untyped and unbounded ----
+  await ok('OPEN an owner publishes a card with an empty name and an object as the address',
+    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
+      id:'clinic-a',name:'',specialty:{a:'b'},address:{nested:{deep:'x'.repeat(2000)}},phone:'+201000000001',updatedAt:2})));
+
+  // ---- 7. OPEN: membership documents have no shape check ----
+  await ok('OPEN a doctor creates their own membership with extra fields',
+    assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor',displayName:'anything',isOwner:true,blob:'x'.repeat(500)})));
+
+  // ---- 8. OPEN: slot documents are listable by any signed-in account, across clinics ----
+  await ok('OPEN a patient lists another clinic slot documents (uid and bookingId included)',
+    assertSucceeds(getDocs(collection(pa,'clinics/clinic-b/slots'))));
+
+  // ---- 9. OPEN: an admin can set any status and any turn ----
+  await ok('OPEN an admin sets a booking to confirmed with turn 999',assertSucceeds((async()=>{
+    const at=Date.now()+900;
+    const cur=await getDoc(doc(admin,'clinics/clinic-b/bookings/b1'));
+    const b=writeBatch(admin);
+    b.set(doc(admin,'clinics/clinic-b/bookings/b1'),{...cur.data(),status:'confirmed',turn:999,updatedAt:at,lastActor:ADMIN});
+    b.set(doc(admin,'clinics/clinic-b/bookings/b1/history/'+at),hist(at,ADMIN,'requested','confirmed',999,'admin'));
+    return b.commit();
+  })()));
+
+  // ---- 10. OPEN: an admin writes an account pointer to a clinic that does not exist ----
+  await ok('OPEN an admin points an account at a clinic that does not exist',
+    assertSucceeds(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
+
+  // ---- 11. OPEN: a suspended clinic keeps its public listing and its owner keeps writing it ----
+  await setDoc(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()});
+  await ok('OPEN a suspended clinic is still listed publicly',assertSucceeds(getDoc(doc(anon,'clinicDirectory/clinic-a'))));
+  await ok('OPEN a suspended clinic owner still updates the public listing',
+    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',phone:'+201000000001',updatedAt:Date.now()})));
+  await ok('CONTROL a suspended clinic cannot take a new booking',
+    assertFails(book(pa,'clinic-a','a4','pa',future+5*DAY)));
+
+  // ---- 12. controls that must keep holding ----
+  await ok('CONTROL a receptionist cannot read another clinic contact card',
+    assertFails(getDoc(doc(ra,'clinics/clinic-b/bookings/b1/private/contact'))));
+  await ok('CONTROL a patient cannot read another patient booking',
+    assertFails(getDoc(doc(pa,'clinics/clinic-a/bookings/a3'))));
+  await ok('CONTROL a doctor cannot read the contact card',
+    assertFails(getDoc(doc(da,'clinics/clinic-a/bookings/a3/private/contact'))));
+} finally {
+  await env.cleanup();
+}
+console.log(`\n${pass} passed, ${fails.length} failed`);
+if(fails.length)console.log('FAILED:',fails.join(' | '));
+if(fails.length)process.exitCode=1;
