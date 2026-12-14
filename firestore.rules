@@ -107,7 +107,7 @@ service cloud.firestore {
       // Egyptian mobile, normalised to E.164. 010/011/012/015 prefixes.
       return p is string && p.matches('^\\+201[0125][0-9]{8}$');
     }
-    function validBooking(d, id) {
+    function validBooking(d, c, id) {
       return d.keys().hasOnly(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
                                'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt', 'clinicId'])
         && d.keys().hasAll(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
@@ -294,7 +294,7 @@ service cloud.firestore {
       // are written in one batch, and each one is checked against the others.
       allow create: if signed()
         && clinicOpen(c)
-        && validBooking(request.resource.data, id)
+        && validBooking(request.resource.data, c, id)
         && request.resource.data.lastActor == request.auth.uid
         // Either the patient books for themselves, or the clinic's own staff books for a
         // patient of that clinic (from the conversation). Nobody books for another clinic.
@@ -309,7 +309,7 @@ service cloud.firestore {
 
       // Every change names its actor and appends one history entry, id = string(updatedAt).
       allow update: if signed()
-        && validBooking(request.resource.data, id)
+        && validBooking(request.resource.data, c, id)
         && request.resource.data.lastActor == request.auth.uid
         && request.resource.data.createdBy == resource.data.createdBy
         && request.resource.data.createdAt == resource.data.createdAt
