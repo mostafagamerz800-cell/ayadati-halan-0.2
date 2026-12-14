@@ -1,4 +1,5 @@
 import {PILOT} from '../lib/pilotBackend';
+import {takeSignupIntent} from '../lib/authIntent';
 import {portalLabels,type PortalRole} from '../lib/portalAccess';
 import React, { useState } from 'react';
 import {
@@ -29,7 +30,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
   const signupEnabled = !PILOT || portal==='patient';
   const { login, signup, signInWithGoogle, demoLogin, error, clearError, isPlaceholderAuth, resetPassword } = useAuth();
 
-  const [isSignUp, setIsSignUp] = useState(false);
+  const [isSignUp, setIsSignUp] = useState(() => takeSignupIntent());
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -206,6 +207,14 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
             <button className="auth-submit" type="submit" disabled={isSubmitting || isGoogleLoading}>{isSubmitting ? <><span className="auth-spinner" />{isSignUp ? 'جارٍ إنشاء الحساب...' : 'جارٍ تسجيل الدخول...'}</> : <>{isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول'}<ArrowRight size={18} /></>}</button>
             {!isSignUp && <button type="button" className="auth-text-button auth-reset" onClick={handleReset} disabled={isSubmitting || isGoogleLoading}>نسيت كلمة المرور؟</button>}
           </form>
+          {signupEnabled && (
+            <p className="auth-switch" dir="rtl">
+              {isSignUp ? 'عندك حساب بالفعل؟' : 'معندكش حساب؟'}{' '}
+              <button type="button" className="auth-text-button" onClick={() => changeMode(!isSignUp)}>
+                {isSignUp ? 'سجّل الدخول' : 'اعمل حساب جديد'}
+              </button>
+            </p>
+          )}
           {!PILOT && <details className="auth-demo"><summary>جرّب الواجهة من غير حساب <span>تجريبي</span></summary>
             <p>بيانات وهمية لاختبار الواجهة فقط.</p>
             <div className="auth-demo-roles">

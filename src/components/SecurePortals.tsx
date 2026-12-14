@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { pilotClinicName } from "../lib/pilotBackend";
+import { requestSignup } from "../lib/authIntent";
 import {
   Activity,
   ArrowLeft,
@@ -84,6 +85,21 @@ export function PortalGateway({
         <span className="portal-eyebrow">كل واحد في مكانه</span>
         <h1>أهلاً بيك في عيادتك.</h1>
         <p>اختار بوابتك، وسجّل الدخول لحسابك.</p>
+      </div>
+      <div className="gateway-doors" dir="rtl">
+        <button
+          className="portal-button primary"
+          onClick={() => {
+            requestSignup();
+            onChoose("patient");
+          }}
+        >
+          مريض جديد؟ اعمل حساب
+        </button>
+        <a className="portal-button" href="#/join">
+          عندك عيادة؟ سجّل عيادتك
+        </a>
+        <small>الحساب الجديد للمريض بيفتح بوابة المريض على طول. حساب العيادة بيفتح بوابة الدكتور بعد تسجيل العيادة.</small>
       </div>
       <div className="gateway-cards">
         {(["patient", "receptionist", "doctor"] as PortalRole[]).map((role) => {

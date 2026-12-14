@@ -1484,3 +1484,9 @@ html[data-theme="dark"] .secure-portal .booking-progress li.active {
     scroll-behavior: auto !important;
   }
     }
+
+/* Two obvious doors for a first-time visitor: new patient, or register a clinic. */
+.gateway-doors{display:flex;flex-wrap:wrap;gap:12px;justify-content:center;align-items:center;margin:20px auto 10px;max-width:760px;padding:0 16px}
+.gateway-doors small{width:100%;text-align:center;opacity:.78;font-size:.8rem;line-height:1.7}
+.auth-switch{margin:14px 0 0;text-align:center;font-size:.92rem;opacity:.95}
+.auth-switch .auth-text-button{text-decoration:underline;font-weight:700}
