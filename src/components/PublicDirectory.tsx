@@ -27,10 +27,19 @@ type Props = {
   onBackToHome: () => void;
 };
 
-const hoursOf = (entry: DirectoryEntry, ar: boolean) =>
-  entry.openFrom && entry.openTo
-    ? `${entry.openFrom} - ${entry.openTo}${entry.slotMinutes ? (ar ? ` · الكشف ${entry.slotMinutes} دقيقة` : ` · ${entry.slotMinutes} min per visit`) : ""}`
-    : "";
+// The two times are a left-to-right pair inside a right-to-left line. Without the isolation
+// the hyphen takes the paragraph direction and the closing time prints first.
+const Hours = ({ entry, ar }: { entry: DirectoryEntry; ar: boolean }) => {
+  if (!entry.openFrom || !entry.openTo) return null;
+  return (
+    <>
+      <span className="ltr" dir="ltr">
+        {entry.openFrom} - {entry.openTo}
+      </span>
+      {entry.slotMinutes ? (ar ? ` · الكشف ${entry.slotMinutes} دقيقة` : ` · ${entry.slotMinutes} min per visit`) : ""}
+    </>
+  );
+};
 
 /**
  * The public directory: real clinics, read from the clinic directory documents, nothing else.
@@ -186,7 +195,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 </div>
                 <div>
                   <dt>{ar ? "المواعيد" : "Hours"}</dt>
-                  <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
+                  <dd>{open.openFrom && open.openTo ? <Hours entry={open} ar={ar} /> : ar ? "مش مذكورة" : "Not given"}</dd>
                 </div>
               </dl>
               <div className="directory-actions">
@@ -366,7 +375,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
                 <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || "—"}</p>
                 {entry.address && <p className="field-hint">{entry.address}</p>}
-                {hoursOf(entry, ar) && <p className="field-hint">{hoursOf(entry, ar)}</p>}
+                {entry.openFrom && entry.openTo && (
+                  <p className="field-hint">
+                    <Hours entry={entry} ar={ar} />
+                  </p>
+                )}
                 {entry.mapsUrl && (
                   <a className="text-link" href={entry.mapsUrl} target="_blank" rel="noreferrer noopener">
                     {ar ? "الموقع على الخريطة" : "Location in Maps"}

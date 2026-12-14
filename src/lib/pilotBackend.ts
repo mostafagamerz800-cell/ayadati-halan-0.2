@@ -142,7 +142,7 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
-  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
+  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target});
   batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
   if(phone){
    batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
