@@ -26,11 +26,11 @@ import { ClinicIllustration } from './ClinicIllustration';
 import './clinic-polish.css';
 
 
-export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: PortalRole; onChangePortal?: () => void }> = ({ onPreviewClinic, portal='patient', onChangePortal }) => {
-  const signupEnabled = !PILOT || portal==='patient';
+export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: PortalRole; onChangePortal?: () => void; onRegisterClinic?: () => void; startInSignup?: boolean }> = ({ onPreviewClinic, portal='patient', onChangePortal, onRegisterClinic, startInSignup }) => {
+  const signupEnabled = !PILOT || portal==='patient' || !!startInSignup;
   const { login, signup, signInWithGoogle, demoLogin, error, clearError, isPlaceholderAuth, resetPassword } = useAuth();
 
-  const [isSignUp, setIsSignUp] = useState(() => takeSignupIntent());
+  const [isSignUp, setIsSignUp] = useState(() => takeSignupIntent() || !!startInSignup);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -160,6 +160,10 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
           <div className="auth-mode" role="group" aria-label="نوع الدخول">
             <button type="button" aria-pressed={!isSignUp} onClick={() => changeMode(false)}>تسجيل الدخول</button>
             {signupEnabled && <button type="button" aria-pressed={isSignUp} onClick={() => changeMode(true)}>حساب جديد</button>}
+            {/* A doctor with no clinic yet needs a door here, not a link somewhere else. */}
+            {!signupEnabled && onRegisterClinic && (
+              <button type="button" aria-pressed={false} onClick={onRegisterClinic}>حساب جديد</button>
+            )}
           </div>
           <div className="auth-heading">
             <span className="auth-eyebrow">أهلاً بيك في عيادتي حالا</span>
@@ -207,6 +211,14 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
             <button className="auth-submit" type="submit" disabled={isSubmitting || isGoogleLoading}>{isSubmitting ? <><span className="auth-spinner" />{isSignUp ? 'جارٍ إنشاء الحساب...' : 'جارٍ تسجيل الدخول...'}</> : <>{isSignUp ? 'إنشاء حساب' : 'تسجيل الدخول'}<ArrowRight size={18} /></>}</button>
             {!isSignUp && <button type="button" className="auth-text-button auth-reset" onClick={handleReset} disabled={isSubmitting || isGoogleLoading}>نسيت كلمة المرور؟</button>}
           </form>
+          {!signupEnabled && onRegisterClinic && (
+            <p className="auth-switch" dir="rtl">
+              معندكش عيادة مسجلة؟{' '}
+              <button type="button" className="auth-text-button" onClick={onRegisterClinic}>
+                سجّل عيادتك وافتح بوابة الدكتور
+              </button>
+            </p>
+          )}
           {signupEnabled && (
             <p className="auth-switch" dir="rtl">
               {isSignUp ? 'عندك حساب بالفعل؟' : 'معندكش حساب؟'}{' '}

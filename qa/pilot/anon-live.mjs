@@ -1,0 +1,17 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push("PAGEERROR " + e.message.slice(0, 120)));
+await p.goto(BASE + "#/feedback", { waitUntil: "load" });
+await p.waitForTimeout(3000);
+await p.locator("#feedback-comment").fill("زائر مش مسجل: الشاشة واضحة، ودي ملاحظة اختبار من غير حساب.");
+await p.getByRole("button", { name: "ابعت رأيك", exact: true }).click();
+await p.waitForTimeout(7000);
+const txt = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("ANON-RESULT", txt.includes("وصلنا رأيك") ? "SUCCESS" : "FAILED: " + txt.slice(0, 160));
+await p.screenshot({ path: "/downloads/ayadati-live-walk/82-live-anon-ok.png", fullPage: true });
+console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 3)));
+await b.close();

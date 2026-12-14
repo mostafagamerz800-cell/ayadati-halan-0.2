@@ -145,7 +145,12 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         const run=++generation;
         setCurrentUser(null);setFirebaseUser(user);setLoading(true);
         try {if(user){const profile=await fetchUserData(user);if(isMounted&&run===generation&&auth.currentUser?.uid===user.uid)setCurrentUser(profile);}}
-        catch {if(isMounted&&run===generation)setError('تعذر التحقق من صلاحية الحساب. حاول تسجيل الخروج والدخول تاني.');}
+        catch {
+          // An anonymous session exists only to carry one write (patient feedback). It has
+          // no clinic and no profile, so it is not an account error.
+          if(user?.isAnonymous){if(isMounted&&run===generation){setCurrentUser(null);setError('');}}
+          else if(isMounted&&run===generation)setError('تعذر التحقق من صلاحية الحساب. حاول تسجيل الخروج والدخول تاني.');
+        }
         finally {if(isMounted&&run===generation)setLoading(false);}
       });
       return ()=>{isMounted=false;generation++;unsubscribe();};

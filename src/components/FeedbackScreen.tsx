@@ -23,6 +23,14 @@ export function FeedbackScreen({ onBack }: { onBack: () => void }) {
   const [already, setAlready] = useState(false);
 
   useEffect(() => {
+    // A visitor who just sent it from an anonymous session is signed out again, which
+    // remounts this screen: keep the thank-you rather than showing an empty form.
+    const key = 'ayadati.feedback.sent';
+    const today = new Date().toISOString().slice(0, 10);
+    if (window.localStorage.getItem(key) === today) {
+      setDone(true);
+      setAlready(true);
+    }
     void sentToday().then((row) => {
       if (row) {
         setAlready(true);
@@ -40,6 +48,7 @@ export function FeedbackScreen({ onBack }: { onBack: () => void }) {
       await submitFeedback({ rating, comment, contact, screen });
       setDone(true);
       setAlready(true);
+      window.localStorage.setItem('ayadati.feedback.sent', new Date().toISOString().slice(0, 10));
     } catch (e) {
       setError(e instanceof Error ? e.message : 'الإرسال ما تمش. حاول تاني.');
     } finally {

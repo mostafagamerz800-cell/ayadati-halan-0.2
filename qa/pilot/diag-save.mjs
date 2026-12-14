@@ -1,0 +1,20 @@
+import { chromium } from "playwright";
+const BASE = "http://127.0.0.1:5055/index-feedback.html";
+const DOC = "walkdoc-508128@example.invalid", PASS = "WalkPass123456";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG", timezoneId: "Africa/Cairo", isMobile: true, hasTouch: true });
+const p = await c.newPage();
+p.on("console", (m) => { const t = m.text(); if (/permission|Firestore|denied|Missing/i.test(t)) console.log("LOG:", t.slice(0, 400)); });
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
+await p.locator("#auth-email").fill(DOC);
+await p.locator("#auth-password").fill(PASS);
+await p.locator(".auth-submit").click();
+await p.waitForTimeout(5000);
+await p.goto(BASE + "#/clinic/profile", { waitUntil: "load" });
+await p.waitForTimeout(4000);
+const btn = p.getByRole("button", { name: "احفظ بيانات العيادة", exact: true });
+console.log("save button:", await btn.count());
+if (await btn.count()) { await btn.click(); await p.waitForTimeout(6000); }
+console.log("BODY", (await p.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 300));
+await b.close();

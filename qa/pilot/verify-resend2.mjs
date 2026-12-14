@@ -1,0 +1,30 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const EMAIL = `resend-${Date.now().toString().slice(-6)}@example.invalid`, PASS = "WalkPass123456";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(3000);
+await p.getByRole("button", { name: "دخول بوابة الدكتور", exact: true }).click();
+await p.waitForTimeout(2500);
+await p.locator(".auth-mode button", { hasText: "حساب جديد" }).first().click();
+await p.waitForTimeout(2000);
+await p.locator("#auth-name").fill("دكتور الإرسال");
+await p.locator("#auth-email").fill(EMAIL);
+await p.locator("#auth-password").fill(PASS);
+await p.locator(".auth-submit").click();
+await p.waitForTimeout(6000);
+await p.goto(BASE + "#/clinic/profile", { waitUntil: "load" });
+await p.waitForTimeout(4000);
+const btn = p.getByRole("button", { name: "ابعت إيميل التأكيد تاني", exact: true });
+console.log("RESEND-BUTTON", await btn.count());
+await p.screenshot({ path: "/downloads/ayadati-walk5/42-resend-block.png", fullPage: true });
+if (await btn.count()) {
+  await btn.click();
+  await p.waitForTimeout(6000);
+  const t = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+  console.log("RESEND-RESULT", t.includes("اتبعت") ? "SENT" : t.includes("ما تمش") ? "FAILED" : "UNKNOWN");
+  await p.screenshot({ path: "/downloads/ayadati-walk5/43-resend-sent.png", fullPage: true });
+}
+await b.close();

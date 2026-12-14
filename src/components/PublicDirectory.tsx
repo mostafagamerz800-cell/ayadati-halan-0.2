@@ -7,6 +7,9 @@ import {
   availableSlots,
   clearBookingDraft,
   listDirectory,
+  listDoctorDirectory,
+  listClinicDoctors,
+  type ClinicDoctor,
   readBookingDraft,
   saveBookingDraft,
   type DirectoryEntry,
@@ -65,6 +68,8 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [name, setName] = useState(() => readBookingDraft()?.name || "");
   const [phone, setPhone] = useState(() => readBookingDraft()?.phone || "");
   const [bookingBusy, setBookingBusy] = useState(false);
+  const [doctors, setDoctors] = useState<ClinicDoctor[]>([]);
+  const [doctorId, setDoctorId] = useState("");
   const [bookingError, setBookingError] = useState("");
   const [booked, setBooked] = useState<{ day: string; time: string } | null>(null);
   const [notices, setNotices] = useState<Notice[]>([]);
@@ -80,16 +85,35 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const activeNotices = notices.filter((notice) => notice.active);
 
   const loadSlots = useCallback(
-    (clinic: string, date: string) => {
+    (clinic: string, date: string, doctor?: string) => {
       setSlots(null);
       setSlotId("");
       setSlotAt(0);
-      availableSlots(date, clinic)
+      availableSlots(date, clinic, doctor)
         .then((rows) => setSlots(rows))
         .catch(() => setSlots([]));
     },
     [],
   );
+
+  // The patient books a doctor, not a clinic. One doctor is preselected; more than one is a
+  // real choice and is shown.
+  useEffect(() => {
+    if (!open) return;
+    let live = true;
+    void listClinicDoctors(open.id)
+      .then((rows) => {
+        if (!live) return;
+        setDoctors(rows);
+        setDoctorId((current) => (current && rows.some((r) => r.id === current) ? current : rows.length === 1 ? rows[0].id : ""));
+      })
+      .catch(() => {
+        if (live) setDoctors([]);
+      });
+    return () => {
+      live = false;
+    };
+  }, [open?.id]);
 
   useEffect(() => {
     if (!open) return;
@@ -101,12 +125,16 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       setSlots(null);
       return;
     }
-    loadSlots(open.id, day);
-  }, [open?.id, day, loadSlots, uid]);
+    loadSlots(open.id, day, doctorId);
+  }, [open?.id, day, doctorId, loadSlots, uid]);
 
   const submitBooking = async () => {
     if (!open) return;
     setBookingError("");
+    if (!doctorId) {
+      setBookingError(ar ? "اختار الدكتور الأول." : "Pick a doctor first.");
+      return;
+    }
     if (!slotId) {
       setBookingError(ar ? "اختار ميعاد الأول." : "Pick a time first.");
       return;
@@ -117,16 +145,16 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     }
     if (!uid) {
       // Keep what they typed and which clinic they were booking at, then send them to sign in.
-      saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id });
+      saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id, doctorId, doctorName: doctors.find((d) => d.id === doctorId)?.name || "" });
       setBookingError(ar ? "سجّل دخولك الأول، وبعدين ارجع للعيادة وكمّل الحجز. البيانات اللي كتبتها محفوظة على الجهاز ده." : "Sign in first, then come back to this clinic and finish the booking. What you typed is kept on this device.");
       return;
     }
     setBookingBusy(true);
     try {
-      await addPilotBooking({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id }, open.id);
+      await addPilotBooking({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id, doctorId, doctorName: doctors.find((d) => d.id === doctorId)?.name || "" }, open.id);
       clearBookingDraft();
       setBooked({ day, time: slotId.slice(11) });
-      loadSlots(open.id, day);
+      loadSlots(open.id, day, doctorId);
     } catch (err) {
       setBookingError(ar ? "الحجز ما اتحفظش. حدّث الصفحة وجرب تاني، ومفيش تأكيد قبل الحفظ." : "The booking was not saved. Refresh and try again; nothing is confirmed until it is saved.");
     } finally {
@@ -137,8 +165,26 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const load = () => {
     setError("");
     setEntries(null);
-    listDirectory()
-      .then((rows) => setEntries(rows))
+    // The public list is doctors now: each card is one doctor with the clinic they sit in.
+    listDoctorDirectory()
+      .then((rows) =>
+        setEntries(
+          rows.map((row) => ({
+            id: row.id,
+            clinicId: row.clinicId,
+            name: row.doctorName,
+            clinicName: row.clinicName,
+            specialtyId: row.specialtyId,
+            specialtyCustom: row.specialtyCustom,
+            address: row.address,
+            mapsUrl: row.mapsUrl,
+            openFrom: row.openFrom,
+            openTo: row.openTo,
+            slotMinutes: row.slotMinutes,
+            updatedAt: 0,
+          })) as unknown as DirectoryEntry[],
+        ),
+      )
       .catch(() => {
         setEntries([]);
         setError(ar ? "تعذّر تحميل دليل العيادات. جرّب تاني." : "Could not load the directory. Try again.");
@@ -244,6 +290,22 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   )}
                   {uid && (
                     <>
+                  {doctors.length > 1 && (
+                    <label className="directory-filter" htmlFor="booking-doctor">
+                      <span>{ar ? "الدكتور" : "Doctor"}</span>
+                      <select id="booking-doctor" value={doctorId} onChange={(event) => setDoctorId(event.target.value)}>
+                        <option value="">{ar ? "اختار الدكتور" : "Pick a doctor"}</option>
+                        {doctors.map((doctor) => (
+                          <option key={doctor.id} value={doctor.id}>
+                            {doctor.name}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  )}
+                  {doctors.length === 1 && (
+                    <p className="field-hint">{ar ? `الحجز مع ${doctors[0].name}` : `Booking with ${doctors[0].name}`}</p>
+                  )}
                   <label className="directory-filter" htmlFor="booking-day">
                     <span>{ar ? "اليوم" : "Day"}</span>
                     <input id="booking-day" type="date" min={todayKey} value={day} onChange={(event) => setDay(event.target.value)} />
@@ -393,7 +455,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   </a>
                 )}
                 <div className="card-actions">
-                  <button className="clinic-button primary" onClick={() => onOpenClinic(entry.id)}>
+                  <button className="clinic-button primary" onClick={() => onOpenClinic((entry as unknown as { clinicId?: string }).clinicId || entry.id)}>
                     {ar ? "صفحة العيادة" : "Clinic page"}
                     <Arrow size={16} />
                   </button>

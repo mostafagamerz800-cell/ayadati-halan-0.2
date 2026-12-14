@@ -1,0 +1,13 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+await p.goto(BASE + "#/directory", { waitUntil: "load" });
+await p.waitForTimeout(7000);
+const names = await p.locator(".clinic-card h2").evaluateAll((n) => n.map((x) => x.innerText.trim()));
+console.log("PUBLIC-CARDS", JSON.stringify(names));
+const t = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("EMPTY-STATE", t.includes("مفيش عيادات منشورة"));
+await p.screenshot({ path: "/downloads/ayadati-walk5/50-public-directory.png", fullPage: true });
+await b.close();

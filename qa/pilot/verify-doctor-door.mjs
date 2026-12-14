@@ -1,0 +1,24 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push(e.message.slice(0, 100)));
+// go in the way he did: landing -> doctor portal -> auth screen
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(3500);
+await p.getByRole("button", { name: "دخول بوابة الدكتور", exact: true }).click();
+await p.waitForTimeout(3500);
+await p.screenshot({ path: "/downloads/ayadati-walk5/20-doctor-auth.png", fullPage: true });
+const tabs = await p.locator(".auth-mode button").evaluateAll((n) => n.map((x) => x.innerText.trim()));
+console.log("TABS", JSON.stringify(tabs));
+const newTab = p.locator(".auth-mode button", { hasText: "حساب جديد" });
+console.log("NEW-TAB-COUNT", await newTab.count());
+await newTab.first().click();
+await p.waitForTimeout(3500);
+await p.screenshot({ path: "/downloads/ayadati-walk5/21-doctor-signup-form.png", fullPage: true });
+console.log("URL", p.url());
+console.log("CLINIC-FORM", await p.locator("#clinic-name").count());
+console.log("ERRORS", JSON.stringify(errs));
+await b.close();

@@ -1,4 +1,4 @@
-import { signInAnonymously } from 'firebase/auth';
+import { signInAnonymously, signOut } from 'firebase/auth';
 import { collection, doc, getDoc, getDocs, limit, orderBy, query, serverTimestamp, setDoc } from 'firebase/firestore';
 import { auth, db } from './firebase';
 
@@ -45,6 +45,7 @@ export async function submitFeedback(input: FeedbackInput): Promise<string> {
   } else {
     anonymous = user.isAnonymous;
   }
+  const createdAnonymous = anonymous && !auth.currentUser?.email;
   const id = feedbackIdFor(user.uid);
   await setDoc(doc(db, 'feedback', id), {
     id,
@@ -56,6 +57,14 @@ export async function submitFeedback(input: FeedbackInput): Promise<string> {
     screen: input.screen.slice(0, 60),
     createdAt: serverTimestamp(),
   });
+  // A visitor we signed in just to take the feedback does not stay signed in afterwards.
+  if (createdAnonymous) {
+    try {
+      await signOut(auth);
+    } catch {
+      /* the feedback is saved; the session is not worth an error */
+    }
+  }
   return id;
 }
 

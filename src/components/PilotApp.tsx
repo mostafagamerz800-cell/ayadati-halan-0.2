@@ -7,7 +7,7 @@ import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { FeedbackScreen } from "./FeedbackScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
-import { pilotClinicId, pilotClinicMissing, pilotClinicName, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
+import { ensureOwnerDoctor, pilotClinicId, pilotClinicMissing, pilotClinicName, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
 import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
@@ -145,6 +145,16 @@ export function PilotApp() {
         </main>
       </>
     );
+  // A clinic that predates doctors gets its owner's doctor document on first open.
+  useEffect(() => {
+    if (!currentUser || pilotClinicMissing()) return;
+    const role = pilotRole();
+    if (role !== "doctor" && role !== "receptionist") return;
+    void ensureOwnerDoctor().catch(() => {
+      /* not the owner, or rules refused: nothing to build */
+    });
+  }, [currentUser?.uid]);
+
   // A staff account with no clinic must not be shown the pilot clinic as if it were theirs.
   if (
     currentUser &&
@@ -208,12 +218,21 @@ export function PilotApp() {
     return (
       <>
         {chrome}
-        <ClinicRequestScreen
+        {/* Registration starts here: a doctor who has no account yet gets the signup form,
+            not another sign-in screen, and lands straight on the clinic form afterwards. */}
+        {!currentUser && (
+          <AuthScreen
+            portal="doctor"
+            startInSignup
+            onChangePortal={() => go("#/portals")}
+          />
+        )}
+        {currentUser && <ClinicRequestScreen
           signedIn={!!currentUser}
           onChangePortal={() => go("#/portals")}
           onLogout={leave}
           onPortals={() => go("#/portals")}
-        />
+        />}
       </>
     );
   if (route.startsWith("#/directory")) {
@@ -348,6 +367,7 @@ export function PilotApp() {
               key={requested}
               portal={requested}
               onChangePortal={() => go("#/portals")}
+              onRegisterClinic={() => go("#/join")}
             />
           </>
         ) : (

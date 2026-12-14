@@ -109,7 +109,8 @@ service cloud.firestore {
     }
     function validBooking(d, c, id) {
       return d.keys().hasOnly(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
-                               'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt', 'clinicId'])
+                               'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt', 'clinicId',
+                               'doctorId', 'doctorName'])
         && d.keys().hasAll(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
                             'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt'])
         && d.id == id
@@ -126,7 +127,10 @@ service cloud.firestore {
         // The clinic the booking belongs to, so a patient can list their bookings across
         // clinics in one query. Optional, because bookings written before this field exist.
         && (!('clinicId' in d) || d.clinicId == c)
-        && (d.turn == null || (d.turn is int && d.turn > 0));
+        && (d.turn == null || (d.turn is int && d.turn > 0))
+        // A booking belongs to one doctor. Old bookings may predate this field.
+        && (!('doctorId' in d) || (d.doctorId is string && d.doctorId.size() > 0 && d.doctorId.size() <= 128))
+        && (!('doctorName' in d) || (d.doctorName is string && d.doctorName.size() <= 100));
     }
     function validClinic(d, c) {
       return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialtyId', 'specialtyCustom',
@@ -531,13 +535,20 @@ service cloud.firestore {
     // uid is gone: who holds the slot is read from the booking instead.
     match /clinics/{c}/slots/{slotId} {
       allow get, list: if signed();
+      // The slot document id carries the doctor: <doctorId>__<YYYY-MM-DDTHH:MM>. Two doctors
+      // can therefore offer the same clock time without sharing a lock.
       allow create: if signed()
         && clinicOpen(c)
-        && slotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['bookingId', 'slotAt', 'createdAt'])
+        && slotId.matches('^[A-Za-z0-9_-]{1,128}__[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
+        && request.resource.data.keys().hasOnly(['bookingId', 'slotAt', 'createdAt', 'doctorId', 'slotId'])
         && request.resource.data.slotAt > request.time.toMillis()
         && validId(request.resource.data.bookingId)
-        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId
+        && request.resource.data.doctorId is string
+        && request.resource.data.slotId is string
+        && slotId == request.resource.data.doctorId + '__' + request.resource.data.slotId
+        && exists(/databases/$(database)/documents/clinics/$(c)/doctors/$(request.resource.data.doctorId))
+        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.doctorId == request.resource.data.doctorId
+        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == request.resource.data.slotId
         && (getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
             || staff(c));
       // A slot only comes back on the market when its booking ends in the same write.
@@ -612,6 +623,53 @@ service cloud.firestore {
       allow get: if request.auth != null && (request.auth.uid == feedbackId.split('_')[0] || isAdmin());
       allow list: if isAdmin();
       allow delete: if isAdmin();
+    }
+
+    // ---------- the doctors of a clinic ----------
+    // A clinic holds one document per doctor. Any signed-in visitor may read the list, because
+    // a patient picks a doctor before booking; only the owner and the admin may change it.
+    match /clinics/{c}/doctors/{doctorId} {
+      function validDoctor(d) {
+        return d.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'openFrom', 'openTo',
+                                 'slotMinutes', 'active', 'memberUid', 'createdAt', 'updatedAt'])
+          && d.id == doctorId
+          && d.name is string && d.name.size() > 0 && d.name.size() <= 100
+          && d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')
+          && d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')
+          && d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120
+          && d.active is bool;
+      }
+      allow get, list: if signed();
+      allow create, update: if signed() && (ownerOf(c) || isAdmin()) && validDoctor(request.resource.data);
+      allow delete: if signed() && (ownerOf(c) || isAdmin());
+    }
+
+    // ---------- the public doctor directory: one card per doctor ----------
+    match /doctorDirectory/{entryId} {
+      function validEntry(d) {
+        return d.keys().hasOnly(['id', 'doctorId', 'clinicId', 'doctorName', 'specialtyId', 'specialtyCustom',
+                                 'clinicName', 'address', 'mapsUrl', 'openFrom', 'openTo', 'slotMinutes', 'updatedAt'])
+          && d.id == entryId
+          && d.doctorId is string && d.doctorId.size() > 0 && d.doctorId.size() <= 128
+          && d.clinicId is string && d.clinicId.size() > 0 && d.clinicId.size() <= 128
+          && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
+          && d.clinicName is string && d.clinicName.size() <= 100
+          && (!('address' in d) || (d.address is string && d.address.size() <= 200))
+          && (!('mapsUrl' in d) || d.mapsUrl == '' || mapsUrlOk(d.mapsUrl))
+          && d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')
+          && d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')
+          && d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120;
+      }
+      allow get, list: if true;
+      // Listed only for a clinic whose owner has a confirmed email, exactly like the clinic card.
+      allow create, update: if (isAdmin() || (signed()
+          && request.auth.token.email_verified == true
+          && exists(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId))
+          && get(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)).data.ownerUid == request.auth.uid
+          && get(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)).data.status == 'active'))
+        && validEntry(request.resource.data);
+      allow delete: if isAdmin() || (signed() && exists(/databases/$(database)/documents/clinics/$(resource.data.clinicId))
+        && get(/databases/$(database)/documents/clinics/$(resource.data.clinicId)).data.ownerUid == request.auth.uid);
     }
 
     match /{document=**} {

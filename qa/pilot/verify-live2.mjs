@@ -1,0 +1,26 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const KEY = "AIzaSyBIDxmLw7IlaCZNnCtcD2uOq6wZIRGzP7A";
+const PROJ = "calm-plate-hkm2h";
+const DB = "ai-studio-remixremixayadat-d7b900d3-3da9-4bcf-a6c7-9461f16a89e0";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push("PAGEERROR " + e.message.slice(0, 120)));
+p.on("response", (r) => { if (r.status() >= 400) errs.push("HTTP" + r.status() + " " + r.url().slice(0, 80)); });
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(4000);
+await p.screenshot({ path: "/downloads/ayadati-live-walk/80-live-gateway.png", fullPage: true });
+console.log("DOORS", await p.getByRole("button", { name: "مريض جديد؟ اعمل حساب", exact: true }).count(), await p.getByRole("link", { name: "عندك عيادة؟ سجّل عيادتك", exact: true }).count());
+// signed-out feedback
+await p.goto(BASE + "#/feedback", { waitUntil: "load" });
+await p.waitForTimeout(3000);
+await p.locator("#feedback-comment").fill("زائر مش مسجل: الشاشة واضحة والملاحظة دي اختبار.");
+await p.getByRole("button", { name: "ابعت رأيك", exact: true }).click();
+await p.waitForTimeout(7000);
+const txt = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("ANON-RESULT", txt.includes("وصلنا رأيك") ? "SUCCESS" : "FAILED: " + txt.slice(0, 140));
+await p.screenshot({ path: "/downloads/ayadati-live-walk/81-live-anon-feedback.png", fullPage: true });
+console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 4)));
+await b.close();

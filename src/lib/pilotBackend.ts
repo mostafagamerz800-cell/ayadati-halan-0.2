@@ -1,6 +1,6 @@
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,deleteDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
@@ -16,10 +16,77 @@ let clinicId = DEFAULT_CLINIC;
 export const pilotClinicId = () => clinicId;
 // The clinic's real name, and whether the clinic document exists at all. A staff account
 // with no clinic must see an honest empty state, never the pilot clinic standing in for it.
+let seesAllDoctors = false;
 let clinicNameValue = '';
 let clinicMissing = false;
 export const pilotClinicName = () => clinicNameValue;
 export const pilotClinicMissing = () => clinicMissing;
+/** Reception and the clinic owner see every doctor's queue; a doctor sees their own. */
+export const pilotSeesAllDoctors = () => seesAllDoctors;
+
+/** A doctor who sees patients in a clinic. The owner is one of them by default. */
+export type ClinicDoctor = {
+  id: string;
+  name: string;
+  specialtyId: string;
+  specialtyCustom: string;
+  openFrom: string;
+  openTo: string;
+  slotMinutes: number;
+  active: boolean;
+  memberUid?: string;
+};
+
+export const doctorsPath = (clinic: string) => `clinics/${clinic}/doctors`;
+/** Slot documents are per doctor: the id carries the doctor so two doctors never share one. */
+export const slotDocId = (doctorId: string, slotId: string) => `${doctorId}__${slotId}`;
+
+export async function listClinicDoctors(targetClinicId?: string): Promise<ClinicDoctor[]> {
+  const target = targetClinicId || clinicId;
+  const snap = await getDocs(collection(db, doctorsPath(target)));
+  return snap.docs
+    .map((d) => d.data() as ClinicDoctor)
+    .filter((d) => d && d.active !== false)
+    .sort((a, b) => a.name.localeCompare(b.name, 'ar'));
+}
+
+/**
+ * The owner is a doctor in their own clinic. Clinics created before doctors existed get
+ * their first doctor built from the clinic document the first time anyone asks.
+ */
+export async function ensureOwnerDoctor(targetClinicId?: string): Promise<ClinicDoctor | null> {
+  const target = targetClinicId || clinicId;
+  const user = auth.currentUser;
+  if (!user) return null;
+  const snap = await getDoc(doc(db, `clinics/${target}`));
+  if (!snap.exists()) return null;
+  const c = snap.data() as Record<string, unknown>;
+  if (String(c.ownerUid || '') !== user.uid) return null;
+  const existing = await getDocs(collection(db, doctorsPath(target)));
+  if (!existing.empty) return null;
+  const doctor: ClinicDoctor = {
+    id: user.uid,
+    name: cleanDoctorName(String(c.doctorName || user.displayName || 'الطبيب')) || 'الطبيب',
+    specialtyId: String(c.specialtyId || ''),
+    specialtyCustom: String(c.specialtyCustom || ''),
+    openFrom: String(c.openFrom || '09:00'),
+    openTo: String(c.openTo || '17:00'),
+    slotMinutes: Number(c.slotMinutes || 20),
+    active: true,
+    memberUid: user.uid,
+  };
+  await setDoc(doc(db, `${doctorsPath(target)}/${doctor.id}`), { ...doctor, createdAt: Date.now(), updatedAt: Date.now() });
+  return doctor;
+}
+
+export async function saveClinicDoctor(targetClinicId: string, doctor: ClinicDoctor): Promise<void> {
+  await setDoc(
+    doc(db, `${doctorsPath(targetClinicId)}/${doctor.id}`),
+    { ...doctor, updatedAt: Date.now() },
+    { merge: true },
+  );
+}
+
 const base = () => `clinics/${clinicId}`;
 // A booking can target a clinic other than the one this session works on: the directory
 // lets a patient book at any active clinic.
@@ -80,11 +147,17 @@ export async function pilotAction<T>(fn:()=>Promise<T>):Promise<T>{
 }
 if(PILOT) onAuthStateChanged(auth,async user=>{
  const current=++generation;stop();cache=[];role='patient';error='';ready=false;pendingWrites=false;emit();
- if(!user)return;
+ if(!user){role='patient';error='';clinicNameValue='';clinicMissing=false;ready=false;cache=[];emit();return;}
  try {
+  if(user.isAnonymous){role='patient';clinicId='';clinicNameValue='';clinicMissing=false;ready=true;pendingWrites=false;error='';emit();return;}
   const uid=user.uid; clinicId=await resolveClinic(uid); const nextRole=await loadPilotRole(uid);
   if(current!==generation||auth.currentUser?.uid!==uid)return;
   role=nextRole;
+  // Who sees which queue: a patient their own bookings, reception and the clinic owner every
+  // doctor in the clinic, and a doctor their own patients only.
+  let ownerUid='';
+  try{const cSnap=await getDoc(doc(db,`clinics/${clinicId}`));ownerUid=cSnap.exists()?String(cSnap.data().ownerUid||''):'';}catch{/* rules may refuse: then only reception sees all */}
+  seesAllDoctors = role==='receptionist' || (!!ownerUid && ownerUid===uid);
   const source=role==='patient'
    ? query(bookings(),where('createdBy','==',uid))
    // Staff read a bounded window: the newest QUEUE_LIMIT bookings from the last
@@ -111,10 +184,12 @@ export async function clinicHours(targetClinicId?:string):Promise<{slotMinutes:n
 }
 // Times the patient can pick: the clinic's open hours minus the slots already taken.
 // Slot documents hold no patient data, so listing them is safe for a signed-in visitor.
-export async function availableSlots(date:string,targetClinicId?:string):Promise<Slot[]>{
+export async function availableSlots(date:string,targetClinicId?:string,doctorId?:string):Promise<Slot[]>{
  if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return [];
  const target=targetClinicId||clinicId;
- const {slotMinutes,openFrom,openTo}=await clinicHours(target);
+ const doctor=doctorId?await clinicDoctor(target,doctorId):null;
+ const hours=doctor?{slotMinutes:doctor.slotMinutes,openFrom:doctor.openFrom,openTo:doctor.openTo}:await clinicHours(target);
+ const {slotMinutes,openFrom,openTo}=hours;
  const [fh,fm]=openFrom.split(':').map(Number);
  const [th,tm]=openTo.split(':').map(Number);
  const [y,m,d]=date.split('-').map(Number);
@@ -123,7 +198,7 @@ export async function availableSlots(date:string,targetClinicId?:string):Promise
  const taken=new Set<string>();
  try{
   const snap=await getDocs(query(collection(db,`${baseFor(target)}/slots`),where('slotAt','>=',start),where('slotAt','<',end)));
-  snap.forEach(x=>taken.add(x.id));
+  snap.forEach(x=>{const d=x.data() as {doctorId?:string;slotId?:string};if(!doctorId||d.doctorId===doctorId)taken.add(String(d.slotId||x.id));});
  }catch{/* if the list is refused the picker still offers times; the batch write is what enforces uniqueness */}
  const out:Slot[]=[];
  for(let t=start;t<end;t+=slotMinutes*60000){
@@ -136,7 +211,7 @@ export async function availableSlots(date:string,targetClinicId?:string):Promise
 }
 
 // ---- booking ----
-export type BookingDraft={name:string;phone:string;type:string;date:string;note:string;slotId?:string;slotAt?:number;clinicId?:string};
+export type BookingDraft={name:string;phone:string;type:string;date:string;note:string;slotId?:string;slotAt?:number;clinicId?:string;doctorId?:string;doctorName?:string};
 // What a visitor typed before signing up survives the sign-in round trip on this device.
 export function saveBookingDraft(draft:BookingDraft){try{window.localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));}catch{/* storage full or blocked */}}
 export function readBookingDraft():BookingDraft|null{
@@ -157,13 +232,14 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   const phone = needsPhone ? normalizeEgyptianMobile(data.phone) : '';
   if (needsPhone && !phone) throw Error('Phone must be an Egyptian mobile');
   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
+  if(!data.doctorId)throw Error('Pick a doctor');
   const ref=doc(collection(db,`${baseFor(target)}/bookings`)),now=Date.now();
   const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
-  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target});
-  batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
+  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target,doctorId:data.doctorId,doctorName:(data.doctorName||'').slice(0,100)});
+  batch.set(doc(db,`${baseFor(target)}/slots/${slotDocId(data.doctorId,data.slotId)}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now,doctorId:data.doctorId,slotId:data.slotId});
   if(phone){
    batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
    // The clinic's own record of this patient's number, written once and reused by staff bookings.
@@ -310,6 +386,15 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
  });
  batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
  batch.set(doc(db,`users/${user.uid}`),{clinicId:id,role:'doctor',updatedAt:now});
+ // The owner is a doctor in their own clinic from the first moment, so the doctor list,
+ // the queue and the public doctor card all have someone in them without extra setup.
+ batch.set(doc(db,`clinics/${id}/doctors/${user.uid}`),{
+  id:user.uid,name:cleanDoctorName(input.doctorName).slice(0,100),
+  specialtyId:input.specialtyId,
+  specialtyCustom:input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'',
+  openFrom:'09:00',openTo:'17:00',slotMinutes:20,active:true,memberUid:user.uid,
+  createdAt:now,updatedAt:now,
+ });
  await batch.commit();
  window.localStorage.setItem(REQUEST_KEY,id);
  return id;
@@ -347,7 +432,7 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
  * batch once the account has a confirmed email. One save, so the card a patient sees and the
  * facts the rest of the app uses cannot drift apart.
  */
-export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<void>{
+export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<{listed:boolean}>{
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user)throw Error('Sign in first');
   const phone=normalizeEgyptianMobile(input.phone);
@@ -363,29 +448,30 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   const doctorName=cleanDoctorName(input.doctorName).slice(0,100);
   const address=input.address.trim().slice(0,ADDRESS_MAX);
   const specialtyCustom=input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
-  const batch=writeBatch(db);
-  batch.update(doc(db,`clinics/${input.id}`),{
+  // The clinic document is the owner's own record: save it on its own, so a public-listing
+  // refusal can never make the doctor think their own data was lost.
+  await setDoc(doc(db,`clinics/${input.id}`),{
    name,doctorName,phone,address,mapsUrl:maps,specialtyId:input.specialtyId,specialtyCustom,updatedAt:now,
-  });
-  if(user.emailVerified && String(c.status||'')==='active'){
-   batch.set(doc(db,`clinicDirectory/${input.id}`),{
+  },{merge:true});
+  // The public card is a separate, verifiable step: it needs a confirmed email, which lives
+  // in the token. Refresh the token first, so a doctor who just confirmed does not have to
+  // sign out and back in for their card to appear.
+  let verified=user.emailVerified;
+  try { const fresh=await user.getIdToken(true); verified=!!(fresh && (auth.currentUser?.emailVerified ?? verified)); } catch { /* keep what we have */ }
+  const active=String(c.status||'')==='active';
+  if(!verified||!active) return {listed:false};
+  try {
+   await setDoc(doc(db,`clinicDirectory/${input.id}`),{
     id:input.id,name,address,mapsUrl:maps,
     specialtyId:input.specialtyId,specialtyCustom,
     slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
     updatedAt:now,
    });
-  }
-  await batch.commit();
+   return {listed:true};
+  } catch { return {listed:false}; }
  });
 }
 
-// Whether the account has a confirmed email, which is what the public listing needs.
-export const emailVerified=()=>!!auth.currentUser?.emailVerified;
-
-// Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
-// Suspending takes the public listing with it in the same write, because the rules refuse
-// a clinic that is not active keeping a directory entry. Reactivating does not put the
-// listing back: the owner republishes it, so a clinic never reappears to patients by itself.
 export async function setClinicStatus(id:string,status:'active'|'suspended'){
  return pilotAction(async()=>{
   const snap=await getDoc(doc(db,`clinics/${id}`));
@@ -428,4 +514,48 @@ export async function myClinicRequest():Promise<{id:string;status:string;name:st
   if(d.ownerUid!==user.uid)return null;
   return {id,status:String(d.status||'pending'),name:String(d.name||'')};
  }catch{return null;}
+}
+
+/** One doctor of a clinic, by id, or null when the clinic has no such doctor. */
+export async function clinicDoctor(targetClinicId: string, doctorId: string): Promise<ClinicDoctor | null> {
+  try {
+    const snap = await getDoc(doc(db, `${doctorsPath(targetClinicId)}/${doctorId}`));
+    return snap.exists() ? (snap.data() as ClinicDoctor) : null;
+  } catch {
+    return null;
+  }
+}
+
+export type DoctorEntry = {
+  id: string;
+  doctorId: string;
+  clinicId: string;
+  doctorName: string;
+  specialtyId: string;
+  specialtyCustom: string;
+  clinicName: string;
+  address: string;
+  mapsUrl: string;
+  openFrom: string;
+  openTo: string;
+  slotMinutes: number;
+};
+
+/** The public list: one card per doctor, not per clinic. */
+export async function listDoctorDirectory(): Promise<DoctorEntry[]> {
+  const snap = await getDocs(collection(db, 'doctorDirectory'));
+  return snap.docs.map((d) => d.data() as DoctorEntry).filter((d) => d && d.doctorName);
+}
+
+/** Publish one doctor's public card. Called from the owner's verified save. */
+export async function publishDoctorCard(entry: DoctorEntry): Promise<void> {
+  await setDoc(doc(db, 'doctorDirectory', entry.id), { ...entry, updatedAt: Date.now() });
+}
+
+export async function unpublishDoctorCard(id: string): Promise<void> {
+  try {
+    await deleteDoc(doc(db, 'doctorDirectory', id));
+  } catch {
+    /* already gone */
+  }
 }
