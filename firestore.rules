@@ -379,6 +379,82 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- clinic threads: one conversation per patient per clinic ----------
+    // The thread id is the patient's uid, so a patient can only ever name their own thread.
+    // Everything sits under clinics/{c}, so the boundary is the same membership check the
+    // bookings use: staff(c) can read their clinic's threads and nothing from another clinic.
+    function threadPath(c, t) {
+      return /databases/$(database)/documents/clinics/$(c)/threads/$(t);
+    }
+    function validThread(d, c, t) {
+      return d.keys().hasOnly(['patientUid', 'clinicId', 'patientName', 'status',
+                               'createdAt', 'updatedAt', 'lastMessageAt'])
+        && d.keys().hasAll(['patientUid', 'clinicId', 'patientName', 'status',
+                            'createdAt', 'updatedAt', 'lastMessageAt'])
+        && d.patientUid == t
+        && d.clinicId == c
+        && d.patientName is string && d.patientName.size() > 0 && d.patientName.size() <= 100
+        && d.status in ['open', 'closed']
+        && d.createdAt is int && d.updatedAt is int && d.lastMessageAt is int;
+    }
+    function validMessage(d, c, t, m) {
+      return d.keys().hasOnly(['id', 'threadId', 'clinicId', 'senderRole', 'senderUid',
+                               'body', 'createdAt', 'readAt'])
+        && d.keys().hasAll(['id', 'threadId', 'clinicId', 'senderRole', 'senderUid',
+                            'body', 'createdAt', 'readAt'])
+        && d.id == m
+        && d.threadId == t
+        && d.clinicId == c
+        && d.senderRole in ['patient', 'clinic', 'assistant']
+        && d.senderUid is string && d.senderUid.size() <= 128
+        && d.body is string && d.body.size() > 0 && d.body.size() <= 2000
+        && d.createdAt is int
+        && (d.readAt == null || (d.readAt is int && d.readAt >= d.createdAt));
+    }
+
+    match /clinics/{c}/threads/{t} {
+      allow get: if signed() && (t == request.auth.uid || staff(c) || isAdmin());
+      // A patient lists only threads whose patientUid is their own, which is a query they
+      // have to constrain; staff list their clinic's threads.
+      allow list: if signed() && (staff(c) || isAdmin()
+        || resource.data.patientUid == request.auth.uid);
+      allow create: if signed()
+        && t == request.auth.uid
+        && clinicOpen(c)
+        && validThread(request.resource.data, c, t);
+      allow update: if signed()
+        && (t == request.auth.uid || staff(c) || isAdmin())
+        && validThread(request.resource.data, c, t)
+        && request.resource.data.patientUid == resource.data.patientUid
+        && request.resource.data.createdAt == resource.data.createdAt;
+      // A medical conversation is never deleted.
+      allow delete: if false;
+
+      match /messages/{m} {
+        allow get, list: if signed() && (t == request.auth.uid || staff(c) || isAdmin());
+        // A patient writes only as themselves, clinic staff only as the clinic. 'assistant'
+        // is written with server credentials, which bypass these rules, so a client cannot
+        // forge an assistant message the clinic would trust.
+        allow create: if signed()
+          && validMessage(request.resource.data, c, t, m)
+          && exists(threadPath(c, t))
+          && get(threadPath(c, t)).data.patientUid == t
+          && (
+            (t == request.auth.uid
+              && request.resource.data.senderRole == 'patient'
+              && request.resource.data.senderUid == request.auth.uid)
+            || (staff(c)
+              && request.resource.data.senderRole == 'clinic'
+              && request.resource.data.senderUid == request.auth.uid)
+          );
+        // Read receipts only: the words are never edited.
+        allow update: if signed()
+          && (t == request.auth.uid || staff(c))
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
+        allow delete: if false;
+      }
+    }
+
     // One document per taken slot. Creating it is what makes double booking impossible.
     // A slot used to carry the uid of the patient who took it, and any signed-in account could
     // list every clinic's slots, so an account id could be tied to an appointment time. The
