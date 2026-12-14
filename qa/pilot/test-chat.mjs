@@ -37,6 +37,11 @@ async function seedChat(P, S_NILE, S_OTHER) {
     await setDoc(doc(f, "clinics/clinic-nile/members/" + S_NILE), { role: "doctor", createdAt: 1 });
     await setDoc(doc(f, "clinics/clinic-other/members/" + S_OTHER), { role: "doctor", createdAt: 1 });
     await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
+    await setDoc(doc(f, "clinics/clinic-nile/bookings/b-chat"), {
+      id: "b-chat", name: "منى عبد الرحمن", type: "new", date: "", note: "", status: "confirmed", turn: 1,
+      createdBy: P, createdAt: Date.now(), updatedAt: Date.now(), lastActor: S_NILE,
+      slotId: "2026-12-15T09:00", slotAt: Date.parse("2026-12-15T09:00:00"),
+    });
   });
 }
 
@@ -71,12 +76,14 @@ try {
   const P = await createUser("chat-patient@example.invalid", "ChatPass123456");
   const S_NILE = await createUser("chat-nile@example.invalid", "ChatPass123456");
   const S_OTHER = await createUser("chat-other@example.invalid", "ChatPass123456");
+  console.log("PATIENT-UID:", P);
   await seedChat(P, S_NILE, S_OTHER);
 
   // --- patient writes ---
   const pctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
   const ppage = await pctx.newPage();
   ppage.on("pageerror", (e) => console.log("PAGEERROR-patient:", e.message));
+  ppage.on("console", (m) => { if (m.type() === "error" || m.text().includes("writing message")) console.log("CONSOLE-patient:", m.text().slice(0, 240)); });
   await signIn(ppage, "chat-patient@example.invalid", "ChatPass123456");
   await ppage.goto("http://127.0.0.1:4180/#/messages");
   await ppage.waitForTimeout(3000);
@@ -89,7 +96,9 @@ try {
   await ppage.locator("#message-draft").fill("السلام عليكم، عايزة أحجز كشف عند الدكتور.");
   await ppage.getByRole("button", { name: "ابعت", exact: true }).click();
   await ppage.locator(".bubble").first().waitFor({ timeout: 20000 });
-  console.log("PATIENT-SENT:", (await ppage.locator(".bubble").first().innerText()).replace(/\s+/g, " ").slice(0, 60));
+  await ppage.waitForTimeout(2500);
+  const alertCount = await ppage.locator(".auth-alert").count();
+  console.log("PATIENT-SENT:", await ppage.locator(".bubble").count(), "bubbles; alert=", alertCount ? (await ppage.locator(".auth-alert").innerText()).slice(0, 120) : "none");
   await ppage.evaluate(() => document.fonts.ready);
   await ppage.screenshot({ path: "/downloads/ayadati-chat/patient-390.png", fullPage: true });
 
@@ -113,6 +122,17 @@ try {
   console.log(`STAFF-NILE: threads=${staffRows} bubbles=${bubbles}`);
   await spage.evaluate(() => document.fonts.ready);
   await spage.screenshot({ path: "/downloads/ayadati-chat/staff-390.png", fullPage: true });
+
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore();
+    const threads = await f.collection("clinics/clinic-nile/threads").get();
+    for (const th of threads.docs) {
+      const msgs = await f.collection(`clinics/clinic-nile/threads/${th.id}/messages`).get();
+      console.log(
+        `STORE-THREAD: id=${th.id} patientUid=${th.data().patientUid} name=${th.data().patientName} messages=${msgs.size} roles=${JSON.stringify(msgs.docs.map((m) => m.data().senderRole))}`,
+      );
+    }
+  });
 
   // --- another clinic must see nothing ---
   const octx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });

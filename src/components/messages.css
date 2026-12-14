@@ -8,8 +8,10 @@
 .messages-bubbles{list-style:none;margin:0;padding:0;display:grid;gap:10px}
 .bubble{max-width:min(78%,560px);background:#f1f4f0;border-radius:14px;padding:10px 14px;justify-self:start}
 .bubble.mine{background:#0f5a4a;color:#fff;justify-self:end}
-.bubble p{margin:0;line-height:1.8;white-space:pre-wrap;word-break:break-word}
-.bubble small{display:block;margin-top:6px;font-size:.72rem;opacity:.75}
+.bubble p{margin:0;line-height:1.8;white-space:pre-wrap;word-break:break-word;color:inherit}
+.bubble.mine p,.bubble.mine small{color:#ffffff}
+.bubble:not(.mine) p{color:#12241f}
+.bubble small{display:block;margin-top:6px;font-size:.72rem;opacity:.9;color:inherit}
 .messages-composer{display:grid;gap:10px;margin-top:16px}
 .messages-composer textarea{width:100%;border:1px solid #dce3d7;border-radius:12px;padding:12px;font:inherit;background:#fffefa;color:inherit;resize:vertical}
 html[data-theme="dark"] .messages-row{background:#17312c;border-color:#3f5d52;color:#f8f6f0}

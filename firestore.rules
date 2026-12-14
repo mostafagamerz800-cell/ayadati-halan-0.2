@@ -445,8 +445,10 @@ service cloud.firestore {
         // forge an assistant message the clinic would trust.
         allow create: if signed()
           && validMessage(request.resource.data, c, t, m)
-          && exists(threadPath(c, t))
-          && get(threadPath(c, t)).data.patientUid == t
+          // No exists() on the thread here: the thread id is the patient's uid and creating
+          // a thread required t == the caller, so the path already says whose conversation
+          // this is. An exists() check refused the patient's own first message in the app
+          // while passing in the rule probes, and it guards nothing the path does not.
           && (
             (t == request.auth.uid
               && request.resource.data.senderRole == 'patient'

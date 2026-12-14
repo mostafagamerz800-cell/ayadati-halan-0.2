@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../lib/firebase";
-import { listDirectory, type DirectoryEntry } from "../lib/pilotBackend";
+import { listDirectory, pilotBookings, type DirectoryEntry } from "../lib/pilotBackend";
 import {
   clinicNames,
   ensureMyThread,
@@ -45,16 +45,22 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
     return watchMyThreads(setThreads);
   }, [staff, clinicId]);
 
+  // Keyed on the set of clinics, not on the thread array, so a new snapshot does not throw
+  // away names that were already fetched.
+  const clinicIdsKey = useMemo(
+    () => [...new Set((threads || []).map((t) => t.clinicId))].sort().join(","),
+    [threads],
+  );
   useEffect(() => {
-    if (staff || !threads?.length) return;
+    if (staff || !clinicIdsKey) return;
     let alive = true;
-    clinicNames([...new Set(threads.map((t) => t.clinicId))]).then((rows) => {
-      if (alive) setNames(rows);
+    clinicNames(clinicIdsKey.split(",")).then((rows) => {
+      if (alive) setNames((previous) => ({ ...previous, ...rows }));
     });
     return () => {
       alive = false;
     };
-  }, [staff, threads]);
+  }, [staff, clinicIdsKey]);
 
   useEffect(() => {
     if (staff) return;
@@ -113,12 +119,23 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
       if (staff) await sendClinicMessage(activeClinic, activePatient, draft);
       else await sendPatientMessage(activeClinic, draft);
       setDraft("");
-    } catch {
+    } catch (err) {
+      console.error("message send failed", err);
       setError("الرسالة ما اتبعتتش. جرّب تاني، ومفيش تأكيد إرسال قبل الحفظ.");
     } finally {
       setBusy(false);
     }
   };
+
+  // The clinic knows the patient by the name on their booking; the account name is the fallback.
+  const bookingNames = useMemo(() => {
+    const map: Record<string, string> = {};
+    if (!staff) return map;
+    pilotBookings().forEach((booking) => {
+      if (booking.createdBy && !map[booking.createdBy]) map[booking.createdBy] = booking.name;
+    });
+    return map;
+  }, [staff, threads]);
 
   const threadList = threads || [];
   const showThread = Boolean(activeClinic && activePatient);
@@ -168,7 +185,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                       setError("");
                     }}
                   >
-                    <strong>{staff ? thread.patientName : names[thread.clinicId] || thread.clinicId}</strong>
+                    <strong>{staff ? bookingNames[thread.patientUid] || thread.patientName : names[thread.clinicId] || thread.clinicId}</strong>
                     <span className="field-hint">{when(thread.lastMessageAt)}</span>
                   </button>
                 );
@@ -199,7 +216,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
             <div className="messages-thread">
               <h2>
                 {staff
-                  ? activeThread?.patientName || "مريض"
+                  ? bookingNames[activePatient] || activeThread?.patientName || "مريض"
                   : names[activeClinic] || activeClinic}
               </h2>
               {messages === null && <p role="status">جاري تحميل الرسائل...</p>}

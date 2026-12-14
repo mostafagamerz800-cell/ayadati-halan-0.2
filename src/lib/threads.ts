@@ -3,6 +3,7 @@ import {
   collectionGroup,
   doc,
   getDoc,
+  getDocs,
   limit,
   onSnapshot,
   orderBy,
@@ -49,20 +50,41 @@ const messagesCol = (clinicId: string, patientUid: string) =>
 export const messageTooLong = (body: string) => body.trim().length > MESSAGE_MAX;
 
 /** The signed-in patient's own thread at one clinic, opened if it does not exist yet. */
+/** The name the patient gave when booking at this clinic, if they have booked there. */
+async function bookingName(clinicId: string, uid: string): Promise<string> {
+  try {
+    const snap = await getDocs(
+      query(
+        collection(db, `clinics/${clinicId}/bookings`),
+        where("createdBy", "==", uid),
+        orderBy("createdAt", "desc"),
+        limit(1),
+      ),
+    );
+    const name = snap.docs[0]?.data()?.name;
+    return typeof name === "string" ? name.trim() : "";
+  } catch {
+    return "";
+  }
+}
+
 export async function ensureMyThread(clinicId: string, patientName: string): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw Error("Sign in first");
   const ref = threadDoc(clinicId, user.uid);
   const existing = await getDoc(ref);
   const now = Date.now();
+  // The clinic knows the patient by the name on their booking, not by an account handle.
+  const booked = await bookingName(clinicId, user.uid);
+  const name = (booked || patientName).trim().slice(0, 100) || "مريض";
   if (existing.exists()) {
-    await setDoc(ref, { updatedAt: now }, { merge: true });
+    await setDoc(ref, { updatedAt: now, patientName: name }, { merge: true });
     return;
   }
   await setDoc(ref, {
     patientUid: user.uid,
     clinicId,
-    patientName: patientName.trim().slice(0, 100),
+    patientName: name,
     status: "open",
     createdAt: now,
     updatedAt: now,
@@ -110,6 +132,9 @@ async function writeMessage(
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw Error("Sign in first");
+  // A page that was just reloaded can hold a restored session whose token is not attached to
+  // the first write yet; waiting for a current token avoids a spurious permission error.
+  await user.getIdToken();
   const text = body.trim();
   if (!text) throw Error("Empty message");
   if (text.length > MESSAGE_MAX) throw Error("Message too long");
