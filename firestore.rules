@@ -34,6 +34,14 @@ service cloud.firestore {
       return signed() && exists(/databases/$(database)/documents/serviceAccounts/$(request.auth.uid));
     }
 
+    // A patient's own threads, across every clinic they have written to. This is the one
+    // collection-group read in the app, and it is scoped to threads whose patientUid is
+    // the caller, so it cannot return anyone else's conversation.
+    match /{path=**}/threads/{t} {
+      allow get, list: if signed() && resource.data.patientUid == request.auth.uid;
+      allow write: if false;
+    }
+
     // ---------- clinic helpers ----------
     function clinicPath(c) {
       return /databases/$(database)/documents/clinics/$(c);

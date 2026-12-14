@@ -1,7 +1,7 @@
 // Probes for the clinic-thread rules: the two boundaries (clinic vs clinic, patient vs patient),
 // forged assistant messages, and the append-only guarantee.
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
-import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, addDoc, getDocs, query, where } from "firebase/firestore";
+import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, collectionGroup, getDocs, query, where } from "firebase/firestore";
 import { readFileSync } from "node:fs";
 
 const env = await initializeTestEnvironment({
@@ -80,6 +80,11 @@ await check("clinic deletes the thread", deleteDoc(doc(as(DOC_NILE), "clinics/cl
 // an empty message and an oversized one
 await check("empty message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m8`), message("clinic-nile", PATIENT, "m8", "patient", PATIENT, "")), false);
 await check("3000-char message refused", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m9`), message("clinic-nile", PATIENT, "m9", "patient", PATIENT, "ا".repeat(3000))), false);
+
+// the patient's own threads across clinics: the collection-group read the messages screen uses
+await check("patient collection-group own threads", getDocs(query(collectionGroup(as(PATIENT), "threads"), where("patientUid", "==", PATIENT))), true);
+await check("patient collection-group everyone", getDocs(collectionGroup(as(PATIENT), "threads")), false);
+await check("staff collection-group everything", getDocs(collectionGroup(as(DOC_OTHER), "threads")), false);
 
 console.log(results.join("\n"));
 console.log(`SUMMARY: ${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);

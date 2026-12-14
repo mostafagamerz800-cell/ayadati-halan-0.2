@@ -1,0 +1,142 @@
+// The clinic/patient chat, end to end with the real rules on:
+// patient writes, their clinic replies, another clinic sees nothing.
+import { spawn } from "node:child_process";
+import { chromium } from "playwright";
+import { initializeTestEnvironment } from "@firebase/rules-unit-testing";
+import { doc, setDoc } from "firebase/firestore";
+import { readFileSync, writeFileSync, copyFileSync, mkdirSync } from "node:fs";
+
+const env = await initializeTestEnvironment({
+  projectId: "demo-ayadati-secure",
+  firestore: { host: "127.0.0.1", port: 8081, rules: readFileSync("firestore.rules", "utf8") },
+});
+await env.clearFirestore();
+
+async function createUser(email, password) {
+  const res = await fetch("http://127.0.0.1:9099/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo-key", {
+    method: "POST", headers: { "content-type": "application/json" },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
+  const body = await res.json();
+  if (!body.localId) throw Error("signup failed " + JSON.stringify(body).slice(0, 140));
+  return body.localId;
+}
+
+async function seedChat(P, S_NILE, S_OTHER) {
+  await env.clearFirestore();
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore();
+    const clinic = (id, name, owner, phone) => ({
+      id, name, doctorName: "أحمد سامي", phone, status: "active", ownerUid: owner,
+      createdAt: 1, updatedAt: 1, slotMinutes: 20, openFrom: "09:00", openTo: "17:00",
+    });
+    await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", S_NILE, "+201000000001"));
+    await setDoc(doc(f, "clinics/clinic-other"), clinic("clinic-other", "عيادة الحركة", S_OTHER, "+201000000002"));
+    await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
+    await setDoc(doc(f, "clinicDirectory/clinic-other"), { id: "clinic-other", name: "عيادة الحركة", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
+    await setDoc(doc(f, "clinics/clinic-nile/members/" + S_NILE), { role: "doctor", createdAt: 1 });
+    await setDoc(doc(f, "clinics/clinic-other/members/" + S_OTHER), { role: "doctor", createdAt: 1 });
+    await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
+  });
+}
+
+mkdirSync("/downloads/ayadati-chat", { recursive: true });
+
+const previous = readFileSync("index.html");
+copyFileSync("index.source.html", "index.html");
+const vite = spawn(process.execPath, ["node_modules/vite/bin/vite.js", "--host", "127.0.0.1", "--port", "4180", "--strictPort"], {
+  stdio: "ignore",
+  env: { ...process.env, VITE_SECURE_PILOT: "true", VITE_PILOT_EMULATOR: "true" },
+});
+const browser = await chromium.launch({ executablePath: process.env.CHROME_PATH || "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+
+const signIn = async (page, email, password, clinicParam = "") => {
+  await page.goto(`http://127.0.0.1:4180/${clinicParam}#/portals`);
+  await page.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
+  await page.locator("#auth-email").fill(email);
+  await page.locator("#auth-password").fill(password);
+  await page.locator(".auth-submit").click();
+  await page.locator("[data-portal]").first().waitFor({ timeout: 30000 });
+};
+
+try {
+  let ready = false;
+  for (let i = 0; i < 80; i++) {
+    try { if ((await fetch("http://127.0.0.1:4180")).ok) { ready = true; break; } } catch {}
+    await new Promise((r) => setTimeout(r, 250));
+  }
+  if (!ready) throw Error("vite did not start");
+
+  const P = await createUser("chat-patient@example.invalid", "ChatPass123456");
+  const S_NILE = await createUser("chat-nile@example.invalid", "ChatPass123456");
+  const S_OTHER = await createUser("chat-other@example.invalid", "ChatPass123456");
+  await seedChat(P, S_NILE, S_OTHER);
+
+  // --- patient writes ---
+  const pctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+  const ppage = await pctx.newPage();
+  ppage.on("pageerror", (e) => console.log("PAGEERROR-patient:", e.message));
+  await signIn(ppage, "chat-patient@example.invalid", "ChatPass123456");
+  await ppage.goto("http://127.0.0.1:4180/#/messages");
+  await ppage.waitForTimeout(3000);
+  console.log("PATIENT-PAGE:", (await ppage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 300));
+  await ppage.screenshot({ path: "/downloads/ayadati-chat/debug-patient.png", fullPage: true });
+  await ppage.locator("#start-clinic").waitFor({ timeout: 20000 });
+  await ppage.locator("#start-clinic").selectOption("clinic-nile");
+  await ppage.getByRole("button", { name: "ابدأ محادثة", exact: true }).click();
+  await ppage.locator("#message-draft").waitFor({ timeout: 20000 });
+  await ppage.locator("#message-draft").fill("السلام عليكم، عايزة أحجز كشف عند الدكتور.");
+  await ppage.getByRole("button", { name: "ابعت", exact: true }).click();
+  await ppage.locator(".bubble").first().waitFor({ timeout: 20000 });
+  console.log("PATIENT-SENT:", (await ppage.locator(".bubble").first().innerText()).replace(/\s+/g, " ").slice(0, 60));
+  await ppage.evaluate(() => document.fonts.ready);
+  await ppage.screenshot({ path: "/downloads/ayadati-chat/patient-390.png", fullPage: true });
+
+  // --- their clinic replies ---
+  const sctx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+  const spage = await sctx.newPage();
+  spage.on("pageerror", (e) => console.log("PAGEERROR-staff:", e.message));
+  await signIn(spage, "chat-nile@example.invalid", "ChatPass123456", "?clinic=clinic-nile");
+  await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/messages");
+  await spage.locator(".messages-row").first().waitFor({ timeout: 20000 });
+  const staffRows = await spage.locator(".messages-row").count();
+  await spage.locator(".messages-row").first().click();
+  await spage.locator("#message-draft").waitFor({ timeout: 15000 });
+  await spage.locator("#message-draft").fill("وعليكم السلام. متاح بكرة ٩ الصبح، تحبي أحجزلك؟");
+  await spage.getByRole("button", { name: "ابعت", exact: true }).click();
+  await spage.waitForTimeout(1500);
+  const bubbles = await spage.locator(".bubble").count();
+  console.log(`STAFF-NILE: threads=${staffRows} bubbles=${bubbles}`);
+  await spage.evaluate(() => document.fonts.ready);
+  await spage.screenshot({ path: "/downloads/ayadati-chat/staff-390.png", fullPage: true });
+
+  // --- another clinic must see nothing ---
+  const octx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+  const opage = await octx.newPage();
+  opage.on("pageerror", (e) => console.log("PAGEERROR-other:", e.message));
+  await signIn(opage, "chat-other@example.invalid", "ChatPass123456", "?clinic=clinic-other");
+  await opage.goto("http://127.0.0.1:4180/?clinic=clinic-other#/messages");
+  await opage.waitForTimeout(2500);
+  const otherRows = await opage.locator(".messages-row").count();
+  const otherText = (await opage.locator("body").innerText()).replace(/\s+/g, " ");
+  console.log(`STAFF-OTHER: threads=${otherRows} seesPatientName=${otherText.includes("السلام عليكم")}`);
+  await opage.screenshot({ path: "/downloads/ayadati-chat/other-clinic-390.png", fullPage: true });
+
+  // --- the patient sees the reply ---
+  await ppage.reload();
+  await ppage.locator(".bubble").nth(1).waitFor({ timeout: 20000 });
+  const patientBubbles = await ppage.locator(".bubble").count();
+  console.log(`PATIENT-AFTER: bubbles=${patientBubbles}`);
+  await ppage.setViewportSize({ width: 1280, height: 900 });
+  await ppage.evaluate(() => document.fonts.ready);
+  await ppage.screenshot({ path: "/downloads/ayadati-chat/patient-1280.png", fullPage: true });
+
+  await pctx.close();
+  await sctx.close();
+  await octx.close();
+} finally {
+  await browser.close();
+  vite.kill("SIGTERM");
+  writeFileSync("index.html", previous);
+  await env.cleanup();
+}

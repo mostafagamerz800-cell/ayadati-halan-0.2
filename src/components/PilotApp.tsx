@@ -6,7 +6,9 @@ import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
+import { pilotClinicId } from "../lib/pilotBackend";
 import { PublicDirectory } from "./PublicDirectory";
+import { MessagesScreen } from "./MessagesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
   DoctorPortal,
@@ -106,6 +108,11 @@ export function PilotApp() {
   const chrome = (
     <>
       <PilotNotice />
+      {currentUser && !showingAuthForm && (
+        <div className="pilot-messages-bar" dir="rtl">
+          <a href="#/messages">الرسائل</a>
+        </div>
+      )}
       {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
           {error}
@@ -172,6 +179,28 @@ export function PilotApp() {
           onOpenClinic={(id) => go(id ? `#/directory/${id}` : "#/directory")}
           onBackToHome={() => go("#/portals")}
         />
+      </>
+    );
+  }
+  if (route.startsWith("#/messages")) {
+    if (!currentUser)
+      return (
+        <>
+          <ThemeToggle />
+          {chrome}
+          <main className="portal-session-status" dir="rtl">
+            <p>الرسائل محتاجة حساب. سجّل دخولك من بوابة المريض.</p>
+            <button className="clinic-button primary" onClick={() => go("#/portals")}>
+              روح للبوابة
+            </button>
+          </main>
+        </>
+      );
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <MessagesScreen role={pilotRole() as "patient" | "doctor" | "receptionist"} clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
       </>
     );
   }
