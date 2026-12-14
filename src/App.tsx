@@ -65,6 +65,7 @@ import { AuthScreen } from './components/AuthScreen';
 import { DynamicCursor } from './components/DynamicCursor';
 import { ClinicExperience } from './components/ClinicExperience';
 import { ClinicDirectory } from './components/ClinicDirectory';
+import { cleanDoctorName, doctorDisplayName } from './lib/clinicProfile';
 import { ClinicIllustration } from './components/ClinicIllustration';
 import './components/clinic-polish.css';
 import { ThemeToggle } from './components/ThemeToggle';
@@ -116,7 +117,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
     id: 'dr-wright',
     slug: 'dr-wright',
     clinicName: 'عيادة الباطنة التجريبية',
-    doctorName: 'د. أحمد محمد (تجريبي)',
+    doctorName: 'أحمد محمد (تجريبي)',
     specialty: 'Internal Medicine',
     tagline: 'Excellence in Medical Care, Tailored for You.',
     bio: 'Demo profile for interface testing only. Not a real doctor.',
@@ -291,7 +292,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
       id: slug || `doc-${Date.now()}`,
       slug: slug || `doc-${Date.now()}`,
       clinicName: `${docForm.doctorName}'s Clinic`,
-      doctorName: docForm.doctorName,
+      doctorName: cleanDoctorName(docForm.doctorName),
       specialty: docForm.specialty,
       tagline: `Professional ${docForm.specialty} Care by ${docForm.doctorName}`,
       bio: `Experienced specialist in ${docForm.specialty} committed to advanced clinical treatments and compassionate care.`,
@@ -324,7 +325,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
 
   const handleReceptionistSubmit = (e: React.FormEvent) => {
     e.preventDefault();
-    setSuccessMsg(`Secretary account linked to ${recForm.doctorName} successfully! Opening reception desk.`);
+    setSuccessMsg(`Secretary account linked to ${doctorDisplayName(recForm.doctorName)} successfully! Opening reception desk.`);
     setTimeout(() => {
       setSuccessMsg(null);
       onRegisterReceptionist();
@@ -644,7 +645,7 @@ const PatientPortal: React.FC<PatientPortalProps> = ({ onBackToHome, tenant, dem
               <User size={32} className="text-white" />
             </div>
             <h1 className="text-2xl font-bold mb-1">Patient Portal</h1>
-            <p className="text-[#dce3d7] text-xs font-medium">{tenant.clinicName} • {tenant.doctorName}</p>
+            <p className="text-[#dce3d7] text-xs font-medium">{tenant.clinicName} • {doctorDisplayName(tenant.doctorName)}</p>
           </div>
           <div className="p-8">
             <form onSubmit={(e) => { e.preventDefault(); setIsLoggedIn(true); }} className="space-y-6">
@@ -876,7 +877,7 @@ const ReceptionPortal: React.FC<ReceptionPortalProps> = ({ onBackToHome, tenant,
             <Users size={22} className="text-white" />
           </div>
           <h2 className="font-bold text-lg">مكتب الاستقبال</h2>
-          <p className="text-xs text-[#dce3d7]">{tenant.doctorName}</p>
+          <p className="text-xs text-[#dce3d7]">{doctorDisplayName(tenant.doctorName)}</p>
           <span className="inline-block mt-2 px-2.5 py-0.5 rounded-full bg-white/20 text-[10px] font-semibold">
             {tenant.clinicName}
           </span>
@@ -908,7 +909,7 @@ const ReceptionPortal: React.FC<ReceptionPortalProps> = ({ onBackToHome, tenant,
 
       <header className="reception-topnav" dir="rtl">
         <div className="reception-topnav-inner">
-          <div className="reception-brand"><Stethoscope size={28} /><div><strong>{tenant.clinicName}</strong><small>{tenant.doctorName}</small></div></div>
+          <div className="reception-brand"><Stethoscope size={28} /><div><strong>{tenant.clinicName}</strong><small>{doctorDisplayName(tenant.doctorName)}</small></div></div>
           <nav><button onClick={() => setCurrentView('queue')}>الطابور</button><button onClick={() => setCurrentView('payments')}>المدفوعات</button><button onClick={onBackToHome}>عودة للموقع</button></nav>
         </div>
       </header>
@@ -1186,7 +1187,7 @@ export function resolveTemplateVariables(
     .replace(/\{اسم_المريض\}|\{patient_name\}/g, patient.name)
     .replace(/\{التاريخ\}|\{date\}/g, patient.dateLabel || '2026-11-05')
     .replace(/\{الساعة\}|\{time\}/g, patient.time)
-    .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorName)
+    .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorDisplayName(doctorName))
     .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة')
     .replace(/\{رابط_الخريطة\}|\{maps_link\}/g, map);
 }
@@ -1212,7 +1213,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
     SEEDED_TODAY_APPOINTMENTS.map(a => a.id)
   );
   const [alertMessage, setAlertMessage] = useState<string>(
-    `تذكير بموعد الكشف اليوم في العيادة مع ${tenant.doctorName}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`
+    `تذكير بموعد الكشف اليوم في العيادة مع ${doctorDisplayName(tenant.doctorName)}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`
   );
 
   // Editable 3 Templates + Reminder Time Setting persisted in localStorage
@@ -1603,14 +1604,14 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
                 <span className="font-semibold text-[#214f45]">قوالب جاهزة:</span>
                 <button
                   type="button"
-                  onClick={() => setAlertMessage(`تذكير بموعد الكشف اليوم في العيادة مع ${tenant.doctorName}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`)}
+                  onClick={() => setAlertMessage(`تذكير بموعد الكشف اليوم في العيادة مع ${doctorDisplayName(tenant.doctorName)}. برجاء الحضور قبل الموعد بـ 15 دقيقة حرصاً على راحتكم ودقة المواعيد.`)}
                   className="text-[11px] px-2.5 py-1 bg-[#f8f6f0] hover:bg-[#dce3d7] text-[#536b60] border border-[#dce3d7] rounded-lg font-medium transition-all"
                 >
                   تذكير بالموعد
                 </button>
                 <button
                   type="button"
-                  onClick={() => setAlertMessage(`نرجو تأكيد حضوركم لموعد الكشف اليوم في عيادة ${tenant.doctorName}. في حال رغبتكم بتعديل الموعد يرجى الرد على هذه الرسالة.`)}
+                  onClick={() => setAlertMessage(`نرجو تأكيد حضوركم لموعد الكشف اليوم في عيادة ${doctorDisplayName(tenant.doctorName)}. في حال رغبتكم بتعديل الموعد يرجى الرد على هذه الرسالة.`)}
                   className="text-[11px] px-2.5 py-1 bg-[#f8f6f0] hover:bg-[#dce3d7] text-[#536b60] border border-[#dce3d7] rounded-lg font-medium transition-all"
                 >
                   تأكيد الحضور
@@ -2023,7 +2024,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
             <div className="w-16 h-16 rounded-2xl bg-[#f8f6f0] text-[#214f45] flex items-center justify-center mx-auto mb-3 shadow-sm border border-[#dce3d7]">
               <Stethoscope size={36} />
             </div>
-            <h1 className="text-xl font-bold text-[#173b36]">Doctor Portal — {tenant.doctorName}</h1>
+            <h1 className="text-xl font-bold text-[#173b36]">Doctor Portal — {doctorDisplayName(tenant.doctorName)}</h1>
             <p className="text-xs text-[#214f45] font-semibold mt-1">{tenant.specialty} • {tenant.clinicName}</p>
           </div>
           <form onSubmit={handleDoctorLogin} className="space-y-4">
@@ -2074,7 +2075,7 @@ const DoctorPortal: React.FC<DoctorPortalProps> = ({ onBackToHome, tenant, demoB
               <Stethoscope size={28} />
             </div>
             <div>
-              <h1 className="text-xl font-bold text-[#173b36]">{tenant.doctorName}</h1>
+              <h1 className="text-xl font-bold text-[#173b36]">{doctorDisplayName(tenant.doctorName)}</h1>
               <p className="text-xs text-[#536b60]">{tenant.specialty} • {tenant.clinicName}</p>
               <div className="flex items-center gap-2 mt-1">
                 <span className="px-2 py-0.5 rounded-full bg-[#f8f6f0] text-[#536b60] border border-[#dce3d7] text-[10px] font-bold flex items-center gap-1">
@@ -3092,7 +3093,7 @@ export default function App() {
       {/* Portal Routing */}
       {activePortal === 'landing' && (
         <ClinicExperience
-          tenantLabel={activeTenant.doctorName}
+          tenantLabel={doctorDisplayName(activeTenant.doctorName)}
           tenantId={activeTenant.id}
           lang={uiLang}
           onToggleLanguage={toggleUiLanguage}

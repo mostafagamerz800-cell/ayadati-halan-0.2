@@ -20,7 +20,7 @@ const verified=uid=>env.authenticatedContext(uid,{email_verified:true,firebase:{
 const DAY=86400000;
 const future=Date.now()+3*DAY;
 const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
-const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'أحمد '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
 const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
 const hist=(at,uid,from,to,turn=null,role='patient')=>({at,actor:uid,actorRole:role,from,to,turn});
 

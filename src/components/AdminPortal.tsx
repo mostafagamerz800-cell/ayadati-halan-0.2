@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
 import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
+import { doctorDisplayName } from "../lib/clinicProfile";
 import { ThemeToggle } from "./ThemeToggle";
 import "./secure-portals.css";
 import "./admin.css";
@@ -100,7 +101,7 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
                 <div className="admin-row-main">
                   <h3><Stethoscope size={17} /> {clinic.name || clinic.id}</h3>
                   <small>
-                    {clinic.doctorName} · <bdi dir="ltr">{clinic.phone}</bdi>
+                    {doctorDisplayName(clinic.doctorName)} · <bdi dir="ltr">{clinic.phone}</bdi>
                   </small>
                   <small className="admin-muted">المعرّف: <bdi dir="ltr">{clinic.id}</bdi></small>
                 </div>

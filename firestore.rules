@@ -125,6 +125,10 @@ service cloud.firestore {
         && d.id == c
         && d.name is string && d.name.size() > 0 && d.name.size() <= 100
         && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
+        // the title is added when the name is shown, so it must not be stored
+        // matches() is a full match, so the title needs both a "followed by" case and a bare case
+        && !d.doctorName.matches('^(دكتور|دكتورة|د|Dr|dr|DR|Doctor|doctor)([.]|[[:space:]]).*')
+        && !d.doctorName.matches('^(دكتور|دكتورة|د|Dr|dr|DR|Doctor|doctor)[.]?$')
         && d.phone is string
         && d.status in ['pending', 'active', 'suspended']
         && d.ownerUid is string && validId(d.ownerUid)

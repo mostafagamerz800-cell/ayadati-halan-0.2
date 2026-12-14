@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import type { Tenant } from "../App";
 import { getClinicConfig, type Language } from "../lib/clinic.config";
+import { doctorDisplayName } from "../lib/clinicProfile";
 import { AccessibleDialog } from "./AccessibleDialog";
 import { BookingStepper } from "./BookingStepper";
 
@@ -78,7 +79,7 @@ export function ClinicDirectory({
                   <Stethoscope />
                 </span>
                 <h2 style={{ fontSize: "1.2rem" }}>
-                  <bdi>{tenant.doctorName}</bdi>
+                  <bdi>{doctorDisplayName(tenant.doctorName, lang)}</bdi>
                 </h2>
                 <p>
                   <bdi>{tenant.specialty}</bdi>
@@ -127,7 +128,7 @@ export function ClinicDirectory({
           onClose={() => setPreview(null)}
         >
           <p className="field-hint">
-            <bdi>{preview.doctorName}</bdi> ·{" "}
+            <bdi>{doctorDisplayName(preview.doctorName, lang)}</bdi> ·{" "}
             {translate(lang, "text_65a94475b0")}
           </p>
           {preview.address && <p className="field-hint"><bdi>{preview.address}</bdi></p>}

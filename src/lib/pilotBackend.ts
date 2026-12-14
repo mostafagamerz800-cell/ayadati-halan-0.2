@@ -3,7 +3,7 @@ import {onAuthStateChanged} from 'firebase/auth';
 import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
-import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
+import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
 export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
 export const DEFAULT_CLINIC = 'pilot-clinic-1';
 const REQUEST_KEY = 'ayadati.clinicRequest';
@@ -222,7 +222,7 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
   const batch=writeBatch(db);
   const maps=normalizeMapsUrl(mapsUrl)||'';
   const custom=specialtyId==='other'?specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
-  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
+  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:cleanDoctorName(clinic.doctorName),phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
   batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
@@ -255,7 +255,7 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
  const now=Date.now();
  const batch=writeBatch(db);
  batch.set(doc(db,`clinics/${id}`),{
-  id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
+  id,name:input.name.trim().slice(0,100),doctorName:cleanDoctorName(input.doctorName).slice(0,100),
   phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
   address:input.address.trim().slice(0,ADDRESS_MAX),
@@ -315,7 +315,7 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   if(String(c.ownerUid||'')!==user.uid)throw Error('Not your clinic');
   const now=Date.now();
   const name=input.name.trim().slice(0,100);
-  const doctorName=input.doctorName.trim().slice(0,100);
+  const doctorName=cleanDoctorName(input.doctorName).slice(0,100);
   const address=input.address.trim().slice(0,ADDRESS_MAX);
   const specialtyCustom=input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
   const batch=writeBatch(db);

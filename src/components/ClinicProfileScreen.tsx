@@ -6,6 +6,7 @@ import {
   SPECIALTY_CUSTOM_MAX,
   clinicFactSheet,
   clinicProfileError,
+  doctorDisplayName,
   normalizeMapsUrl,
   specialtyLabel,
 } from "../lib/clinicProfile";
@@ -127,6 +128,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
         <div className="auth-input-wrap">
           <input id="profile-doctor" maxLength={100} value={doctorName} onChange={(e) => setDoctorName(e.target.value)} />
         </div>
+        <p className="auth-hint">
+          اكتب الاسم بس من غير لقب. هيتعرض كـ «{doctorDisplayName(doctorName) || "د. اسم الدكتور"}».
+        </p>
         <label htmlFor="profile-specialty">التخصص</label>
         <div className="auth-input-wrap">
           <select id="profile-specialty" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>

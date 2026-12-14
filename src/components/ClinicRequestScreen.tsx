@@ -9,6 +9,7 @@ import {
   OTHER_SPECIALTY,
   SPECIALTY_CUSTOM_MAX,
   clinicProfileError,
+  doctorDisplayName,
   normalizeMapsUrl,
 } from "../lib/clinicProfile";
 import "./clinic-polish.css";
@@ -151,9 +152,13 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
                 maxLength={100}
                 value={doctorName}
                 onChange={(event) => setDoctorName(event.target.value)}
-                placeholder="د. أحمد سامي"
+                placeholder="أحمد سامي"
               />
             </div>
+            <p className="auth-hint">
+              الاسم بس من غير لقب. الموقع بيضيف «د.» لوحده، وهيتعرض كـ «
+              {doctorDisplayName(doctorName) || "د. أحمد سامي"}».
+            </p>
             <label htmlFor="clinic-specialty">التخصص</label>
             <div className="auth-input-wrap">
               <select

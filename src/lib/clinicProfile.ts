@@ -80,6 +80,27 @@ export function normalizeMapsUrl(raw: string): string | null {
   return path.startsWith("/maps") ? url.toString() : null;
 }
 
+// A doctor types their name, not their title. Any leading title is stripped before the name is
+// stored, so the "د." the site adds at display time can never stack.
+const DOCTOR_TITLE = /^\s*(?:دكتور|دكتورة|د|dr|doctor)(?=[\s.]|$)\s*\.?\s*/i;
+
+export function cleanDoctorName(raw: string): string {
+  let out = (raw || "").trim();
+  for (let i = 0; i < 4; i++) {
+    const next = out.replace(DOCTOR_TITLE, "").trim();
+    if (next === out) break;
+    out = next;
+  }
+  return out.replace(/\s+/g, " ").trim();
+}
+
+/** What people see: the prefix is added here and nowhere else. */
+export function doctorDisplayName(name: string, lang: Language2 = "ar"): string {
+  const clean = cleanDoctorName(name);
+  if (!clean) return "";
+  return lang === "ar" ? `د. ${clean}` : `Dr. ${clean}`;
+}
+
 export type ClinicProfileInput = {
   name: string;
   doctorName: string;
@@ -96,7 +117,7 @@ export type ClinicProfileInput = {
 /** The one-line reason a profile cannot be saved, in Arabic, or "" when it is fine. */
 export function clinicProfileError(input: ClinicProfileInput): string {
   if (!input.name.trim()) return "اكتب اسم العيادة.";
-  if (!input.doctorName.trim()) return "اكتب اسم الدكتور.";
+  if (!cleanDoctorName(input.doctorName)) return "اكتب اسم الدكتور.";
   if (!input.specialtyId) return "اختار التخصص من القايمة.";
   if (input.specialtyId === OTHER_SPECIALTY && !input.specialtyCustom.trim())
     return "اكتب التخصص بتاعك في الخانة.";
@@ -119,7 +140,7 @@ export function clinicFactSheet(input: ClinicProfileInput, lang: Language2 = "ar
     if (value && value.trim()) lines.push(`${label}: ${value.trim()}`);
   };
   push(lang === "ar" ? "العيادة" : "Clinic", input.name);
-  push(lang === "ar" ? "الدكتور" : "Doctor", input.doctorName);
+  push(lang === "ar" ? "الدكتور" : "Doctor", doctorDisplayName(input.doctorName, lang));
   push(lang === "ar" ? "التخصص" : "Specialty", specialtyLabel(input.specialtyId, input.specialtyCustom, lang));
   push(lang === "ar" ? "العنوان" : "Address", input.address);
   const maps = normalizeMapsUrl(input.mapsUrl);

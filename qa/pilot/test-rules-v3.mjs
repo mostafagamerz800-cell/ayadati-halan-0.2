@@ -15,7 +15,7 @@ const DAY=86400000;
 const future=Date.now()+3*DAY;
 const past=Date.now()-3*DAY;
 const slotId=(at)=>{const d=new Date(at);const p=n=>String(n).padStart(2,'0');return `${d.getUTCFullYear()}-${p(d.getUTCMonth()+1)}-${p(d.getUTCDate())}T${p(d.getUTCHours())}:${p(d.getUTCMinutes())}`;};
-const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'د. '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+const clinic=(id,owner,status='active')=>({id,name:'عيادة '+id,doctorName:'أحمد '+id,phone:'+201000000001',status,ownerUid:owner,createdAt:1,updatedAt:1,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
 const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'2026-12-16',note:'',status:'requested',turn:null,createdBy:uid,createdAt:1,updatedAt:1,lastActor:uid,slotId:slotId(at),slotAt:at});
 const hist=(at,uid,from,to,turn=null)=>({at,actor:uid,actorRole:'patient',from,to,turn});
 
@@ -176,6 +176,13 @@ try{
   await ok('a card with a picked specialty and extra words is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'cardiology',specialtyCustom:'وأي حاجة'}))));
   await ok('a card with "other" and the own words is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:'طب رياضي'}))));
   await ok('a card with an over long address is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({address:'x'.repeat(201)}))));
+
+  // ---- 13. the doctor's name is stored without a title ----
+  const withDoctor=(name)=>({...clinic('clinic-dw','dw','active'),doctorName:name});
+  for(const [label,name] of [['the Arabic title','د. أحمد'],['the Arabic word','دكتور أحمد'],['a Latin title','Dr Ahmed'],['a Latin title with a dot','Dr. Ahmed'],['the word Doctor','Doctor Ahmed'],['the title alone','د.']])
+    await ok(`a clinic name stored with ${label} is refused`,assertFails(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor(name))));
+  await ok('a plain doctor name is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('أحمد سامي'))));
+  await ok('a name that merely starts with the same letter is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('دينا سامي'))));
 
   console.log(`\n${pass} passed, ${fails.length} failed`);
   if(fails.length) console.log('FAILED:',fails.join(' | '));
