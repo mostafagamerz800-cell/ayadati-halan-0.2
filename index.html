@@ -10,7 +10,10 @@
     <meta property="og:description" content="Clinic interface preview with existing doctor, reception and patient portals. No real appointment requests are sent from the preview form." />
     <meta property="og:type" content="website" />
     <meta name="twitter:card" content="summary_large_image" />
-    <style>#clinic-boot{box-sizing:border-box;color:#173b36;text-align:center;background:#f8f6f0;place-items:center;min-height:100svh;margin:0;padding:24px;font-family:Tahoma,Arial,sans-serif;line-height:1.9;display:grid}#clinic-boot[hidden],#root[hidden]{display:none!important}#clinic-boot section{width:min(100%,420px)}#clinic-boot .boot-mark{color:#ae8735;background:#fffefa;border:1px solid #dce3d7;border-radius:18px;place-items:center;width:56px;height:56px;margin:0 auto 24px;font-size:29px;display:grid}#clinic-boot h1{margin:0 0 8px;font-size:24px}#clinic-boot p{color:#536b60;margin:8px 0;font-size:15px}#clinic-boot small{color:#536b60;margin-top:24px;font-size:12px;display:block}#clinic-boot button{font:inherit;color:#fffefa;cursor:pointer;background:#214f45;border:0;border-radius:12px;min-height:48px;margin-top:16px;padding:8px 28px}#clinic-boot button:focus-visible{outline-offset:4px;outline:3px solid #ae8735}#clinic-boot .boot-line{background:#ae8735;border-radius:4px;width:72px;height:3px;margin:24px auto}body{margin:0}</style>
+    <style>
+      #clinic-boot{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;margin:0;padding:24px;background:#f8f6f0;color:#173b36;font-family:Tahoma,Arial,sans-serif;text-align:center;line-height:1.9}
+      #clinic-boot[hidden],#root[hidden]{display:none!important}#clinic-boot section{width:min(100%,420px)}#clinic-boot .boot-mark{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 24px;border:1px solid #dce3d7;border-radius:18px;background:#fffefa;color:#ae8735;font-size:29px}#clinic-boot h1{font-size:24px;margin:0 0 8px}#clinic-boot p{font-size:15px;margin:8px 0;color:#536b60}#clinic-boot small{display:block;font-size:12px;color:#536b60;margin-top:24px}#clinic-boot button{font:inherit;min-height:48px;margin-top:16px;padding:8px 28px;border:0;border-radius:12px;background:#214f45;color:#fffefa;cursor:pointer}#clinic-boot button:focus-visible{outline:3px solid #ae8735;outline-offset:4px}#clinic-boot .boot-line{height:3px;width:72px;background:#ae8735;margin:24px auto;border-radius:4px}body{margin:0}
+    </style>
     <script>
       (function(){
         var mounted=false,finished=false;
@@ -39,8 +42,6 @@
         window.addEventListener('error',function(event){if(!finished&&event.target===window)window.__clinicBoot.fail()});
       })();
     </script>
-    <script type="module" crossorigin src="/ayadati-halan-0.2/assets/index-UmQRij3c.js" onerror="window.__clinicBoot.fail()"></script>
-    <link rel="stylesheet" crossorigin href="/ayadati-halan-0.2/assets/index-CFdjYeA_.css" data-app-style media="print" onload="window.__clinicBoot.styleReady(this)" onerror="window.__clinicBoot.fail()">
   </head>
   <body>
     <main id="clinic-boot" role="status" aria-live="polite" aria-atomic="true">
@@ -55,5 +56,6 @@
       </section>
     </main>
     <div id="root" hidden></div>
+    <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>

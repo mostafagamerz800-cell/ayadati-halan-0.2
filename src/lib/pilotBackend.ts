@@ -14,6 +14,12 @@ const validId = (v: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(v);
 // this account asked for, else the legacy pilot clinic.
 let clinicId = DEFAULT_CLINIC;
 export const pilotClinicId = () => clinicId;
+// The clinic's real name, and whether the clinic document exists at all. A staff account
+// with no clinic must see an honest empty state, never the pilot clinic standing in for it.
+let clinicNameValue = '';
+let clinicMissing = false;
+export const pilotClinicName = () => clinicNameValue;
+export const pilotClinicMissing = () => clinicMissing;
 const base = () => `clinics/${clinicId}`;
 // A booking can target a clinic other than the one this session works on: the directory
 // lets a patient book at any active clinic.
@@ -55,6 +61,12 @@ export async function loadPilotRole(uid:string){
  // Resolve the clinic first: the role lives in clinics/{clinicId}/members/{uid}, and both
  // the auth context and the bookings subscription must agree on which clinic this is.
  clinicId=await resolveClinic(uid);
+ clinicNameValue='';clinicMissing=false;
+ try{
+  const clinicSnap=await getDoc(doc(db,`clinics/${clinicId}`));
+  clinicMissing=!clinicSnap.exists();
+  clinicNameValue=clinicSnap.exists()?String(clinicSnap.data().name||''):'';
+ }catch{clinicMissing=false;clinicNameValue='';}
  const snap=await getDocFromServer(doc(db,`${base()}/members/${uid}`));
  const value=snap.exists()?snap.data().role:'patient';
  return ['doctor','receptionist'].includes(value)?value:'patient';

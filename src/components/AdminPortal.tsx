@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
 import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
+import { listFeedback, type FeedbackRow } from "../lib/feedback";
 import { doctorDisplayName } from "../lib/clinicProfile";
 import { ThemeToggle } from "./ThemeToggle";
 import "./secure-portals.css";
@@ -17,6 +18,8 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [specialty, setSpecialty] = useState<Record<string, string>>({});
+  const [feedback, setFeedback] = useState<FeedbackRow[]>([]);
+  const [feedbackError, setFeedbackError] = useState("");
 
   const load = async () => {
     setLoading(true);
@@ -31,6 +34,9 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
   };
   useEffect(() => {
     void load();
+    void listFeedback()
+      .then(setFeedback)
+      .catch(() => setFeedbackError("تعذر تحميل آراء المرضى."));
   }, []);
 
   const toggle = async (clinic: PendingClinic) => {
@@ -152,6 +158,36 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
                 >
                   {clinic.status === "active" ? "إيقاف" : "تفعيل"}
                 </button>
+              </article>
+            ))}
+          </div>
+        )}
+      </section>
+
+      <section className="portal-panel">
+        <div className="portal-section-heading">
+          <h2>آراء المرضى</h2>
+          <span className="portal-count">{feedback.length}</span>
+        </div>
+        {feedbackError && <p className="portal-muted">{feedbackError}</p>}
+        {!feedbackError && feedback.length === 0 ? (
+          <p className="portal-muted">لسه مفيش آراء.</p>
+        ) : (
+          <div className="admin-list">
+            {feedback.map((row) => (
+              <article key={row.id} className="admin-row compact" data-feedback-id={row.id}>
+                <div className="admin-row-main">
+                  <h3>
+                    {row.rating >= 1 ? "★".repeat(row.rating) + "☆".repeat(5 - row.rating) : "بدون تقييم رقمي"}
+                    {row.anonymous && <small className="admin-muted"> · مجهول</small>}
+                  </h3>
+                  {row.comment && <small>{row.comment}</small>}
+                  <small className="admin-muted">
+                    {row.screen} ·{" "}
+                    {row.createdAt ? new Date(row.createdAt).toLocaleString("ar-EG") : "وقت غير معروف"}
+                    {row.contact && <> · <bdi dir="ltr">{row.contact}</bdi></>}
+                  </small>
+                </div>
               </article>
             ))}
           </div>

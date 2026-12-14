@@ -590,6 +590,30 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- patient feedback: rating, words, optional contact ----------
+    // Anyone with a session may send it, including an anonymous session (the row says so).
+    // One document per account per day: the id carries the uid, and the rules check it.
+    match /feedback/{feedbackId} {
+      function validFeedback() {
+        let d = request.resource.data;
+        return d.keys().hasOnly(['id', 'uid', 'anonymous', 'rating', 'comment', 'contact', 'screen', 'createdAt'])
+          && d.id == feedbackId
+          && d.uid == request.auth.uid
+          && feedbackId.matches(request.auth.uid + '_[0-9]{4}-[0-9]{2}-[0-9]{2}')
+          && d.createdAt == request.time
+          && d.anonymous == (request.auth.token.firebase.sign_in_provider == 'anonymous')
+          && d.rating is int && d.rating >= 0 && d.rating <= 5
+          && d.comment is string && d.comment.size() <= 600
+          && d.contact is string && d.contact.size() <= 120
+          && d.screen is string && d.screen.size() <= 60
+          && (d.rating >= 1 || d.comment.size() > 0);
+      }
+      allow create, update: if request.auth != null && validFeedback();
+      allow get: if request.auth != null && (request.auth.uid == feedbackId.split('_')[0] || isAdmin());
+      allow list: if isAdmin();
+      allow delete: if isAdmin();
+    }
+
     match /{document=**} {
       allow read, write: if false;
     }

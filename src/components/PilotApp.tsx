@@ -5,8 +5,9 @@ import { AuthScreen } from "./AuthScreen";
 import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
+import { FeedbackScreen } from "./FeedbackScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
-import { pilotClinicId, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
+import { pilotClinicId, pilotClinicMissing, pilotClinicName, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
 import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
@@ -123,6 +124,7 @@ export function PilotApp() {
       {currentUser && !showingAuthForm && (
         <div className="pilot-messages-bar" dir="rtl">
           <a href="#/messages">الرسائل</a>
+          <a href="#/feedback">رأيك</a>
           {(pilotRole() === "doctor" || pilotRole() === "receptionist") && <a href="#/notices">الإعلانات</a>}
         </div>
       )}
@@ -141,6 +143,40 @@ export function PilotApp() {
         <main className="portal-session-status" dir="rtl">
           <p role="status">جاري التحقق من الحساب والصلاحيات...</p>
         </main>
+      </>
+    );
+  // A staff account with no clinic must not be shown the pilot clinic as if it were theirs.
+  if (
+    currentUser &&
+    !showingAuthForm &&
+    pilotClinicMissing() &&
+    (pilotRole() === "doctor" || pilotRole() === "receptionist") &&
+    !route.startsWith("#/join")
+  )
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <main className="portal-session-status" dir="rtl" lang="ar">
+          <h1>لسه مفيش عيادة مربوطة بحسابك</h1>
+          <p>
+            حسابك شغال، بس مفيش عيادة متسجلة عليه، فمفيش حجوزات ولا بيانات عيادة تتعرض.
+            سجّل عيادتك من هنا وهتفتح بوابة الدكتور على طول.
+          </p>
+          <div className="clinic-request-actions">
+            <a className="portal-button primary" href="#/join">سجّل عيادتك</a>
+            <button className="portal-button" type="button" onClick={leave}>
+              تسجيل الخروج
+            </button>
+          </div>
+        </main>
+      </>
+    );
+  if (route.startsWith("#/feedback"))
+    return (
+      <>
+        {chrome}
+        <FeedbackScreen onBack={() => go("#/portals")} />
       </>
     );
   if (route.startsWith("#/billing"))
@@ -283,7 +319,7 @@ export function PilotApp() {
           )}
         </nav>
         <ClinicExperience
-          tenantLabel="عيادة التجربة الواحدة"
+          tenantLabel={pilotClinicName() || "عيادتي"}
           tenantId="pilot-clinic-1"
           lang={lang}
           onToggleLanguage={() => setLang(lang === "ar" ? "en" : "ar")}

@@ -1,0 +1,55 @@
+import { chromium } from "playwright";
+const KEY = "AIzaSyBIDxmLw7IlaCZNnCtcD2uOq6wZIRGzP7A";
+const PROJ = "calm-plate-hkm2h";
+const DB = "ai-studio-remixremixayadat-d7b900d3-3da9-4bcf-a6c7-9461f16a89e0";
+const BASE = "http://127.0.0.1:5055/index-feedback.html";
+const email = `fb-${Date.now().toString().slice(-6)}@example.invalid`;
+const pass = "WalkPass123456";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const mk = async () => {
+  const c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG", timezoneId: "Africa/Cairo", isMobile: true, hasTouch: true });
+  const p = await c.newPage();
+  p.on("pageerror", (e) => console.log("PAGEERROR", e.message.slice(0, 120)));
+  return p;
+};
+const p = await mk();
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.getByRole("button", { name: "دخول بوابة المريض", exact: true }).click();
+await p.getByRole("button", { name: "حساب جديد", exact: true }).click();
+await p.locator("#auth-name").fill("مريض رأي");
+await p.locator("#auth-email").fill(email);
+await p.locator("#auth-password").fill(pass);
+await p.locator(".auth-submit").click();
+await p.waitForTimeout(5000);
+console.log("SIGNED-UP", p.url());
+await p.goto(BASE + "#/feedback", { waitUntil: "load" });
+await p.waitForTimeout(2500);
+await p.getByRole("button", { name: "5 من 5", exact: true }).click();
+await p.locator("#feedback-comment").fill("الحجز سهل، بس عايز أشوف الميعاد الفاضي أسرع.");
+await p.locator("#feedback-contact").fill("01012345678");
+await p.locator("#feedback-screen").selectOption("patient");
+await p.getByRole("button", { name: "ابعت رأيك", exact: true }).click();
+await p.waitForTimeout(5000);
+const body = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("AFTER-SUBMIT", body.slice(0, 220));
+await p.screenshot({ path: "/downloads/ayadati-live-walk/60-feedback-patient.png", fullPage: true });
+const si = await fetch(`https://identitytoolkit.googleapis.com/v1/accounts:signInWithPassword?key=${KEY}`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ email, password: pass, returnSecureToken: true }) });
+const su = await si.json();
+console.log("REST", si.status);
+if (su.idToken) {
+  const d = new Date();
+  const day = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  const r = await fetch(`https://firestore.googleapis.com/v1/projects/${PROJ}/databases/${DB}/documents/feedback/${su.localId}_${day}`, { headers: { authorization: `Bearer ${su.idToken}` } });
+  const t = await r.text();
+  console.log("FEEDBACK-DOC", r.status, t.replace(/\s+/g, " ").slice(0, 400));
+}
+// signed-out visitor
+const q = await mk();
+await q.goto(BASE + "#/feedback", { waitUntil: "load" });
+await q.waitForTimeout(2500);
+await q.locator("#feedback-comment").fill("زائر مش مسجل: الشاشة واضحة.");
+await q.getByRole("button", { name: "ابعت رأيك", exact: true }).click();
+await q.waitForTimeout(6000);
+console.log("ANON", (await q.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 200));
+await q.screenshot({ path: "/downloads/ayadati-live-walk/61-feedback-anon.png", fullPage: true });
+await b.close();

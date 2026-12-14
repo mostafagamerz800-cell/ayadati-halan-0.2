@@ -1,0 +1,16 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, locale: "ar-EG", timezoneId: "Africa/Cairo" });
+const p = await c.newPage();
+const errs = [];
+p.on("pageerror", (e) => errs.push("PAGEERROR " + e.message.slice(0, 120)));
+p.on("requestfailed", (r) => errs.push("REQFAIL " + r.url().slice(0, 90)));
+p.on("response", (r) => { if (r.status() >= 400) errs.push("HTTP" + r.status() + " " + r.url().slice(0, 90)); });
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(5000);
+await p.screenshot({ path: "/downloads/ayadati-live-walk/30-live-portals.png", fullPage: true });
+console.log("BODY", (await p.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 260));
+console.log("PATIENT-BUTTON", await p.getByRole("button", { name: "دخول بوابة المريض", exact: true }).count());
+console.log("ERRORS", JSON.stringify([...new Set(errs)].slice(0, 6)));
+await b.close();

@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { pilotClinicName } from "../lib/pilotBackend";
 import {
   Activity,
   ArrowLeft,
@@ -188,7 +189,7 @@ function Frame({
         <div className="portal-brand">
           <HeartPulse />
           <div>
-            عيادتي حالا<small>عيادة التجربة الواحدة</small>
+            عيادتي حالا<small>{pilotClinicName() || "عيادتي"}</small>
           </div>
         </div>
         <div className="portal-header-actions">
