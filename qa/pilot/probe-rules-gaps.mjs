@@ -181,9 +181,11 @@ try{
     return b.commit();
   })()));
 
-  // ---- 10. OPEN: an admin writes an account pointer to a clinic that does not exist ----
-  await ok('OPEN an admin points an account at a clinic that does not exist',
-    assertSucceeds(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
+  // ---- 10. FIXED: the account pointer must name a real clinic and a role it holds ----
+  await ok('FIXED an admin cannot point an account at a clinic that does not exist',
+    assertFails(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
+  await ok('FIXED an admin cannot point an account at a role it does not hold',
+    assertFails(setDoc(doc(admin,'users/pb'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
 
   // ---- 11. FIXED: suspension takes the public listing with it ----
   await ok('FIXED suspending a clinic without removing its listing is refused',

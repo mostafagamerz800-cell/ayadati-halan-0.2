@@ -184,6 +184,12 @@ try{
   await ok('a plain doctor name is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('أحمد سامي'))));
   await ok('a name that merely starts with the same letter is accepted',assertSucceeds(setDoc(doc(db('dw'),'clinics/clinic-dw'),withDoctor('دينا سامي'))));
 
+  // ---- 14. the account pointer and the booking date ----
+  await ok('an admin cannot point an account at a clinic that does not exist',assertFails(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
+  await ok('an admin cannot point an account at a role it does not hold',assertFails(setDoc(doc(admin,'users/pb'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
+  await ok('an admin points an account at the role it does hold',assertSucceeds(setDoc(doc(admin,'users/ra'),{clinicId:'clinic-a',role:'receptionist',updatedAt:1})));
+  await ok('a booking with a free-text date is refused',assertFails((async()=>{const f=pa;const at=future+40*DAY;const b=writeBatch(f);b.set(doc(f,'clinics/clinic-a/bookings/bad-date'),{...booking('bad-date','pa',at),date:'بكرة الصبح'});b.set(doc(f,`clinics/clinic-a/slots/${slotId(at)}`),{bookingId:'bad-date',slotAt:at,createdAt:1});b.set(doc(f,'clinics/clinic-a/bookings/bad-date/private/contact'),{phone:'+201012345678',updatedAt:1});return b.commit();})()));
+
   console.log(`\n${pass} passed, ${fails.length} failed`);
   if(fails.length) console.log('FAILED:',fails.join(' | '));
 } finally {
