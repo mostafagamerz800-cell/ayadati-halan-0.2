@@ -55,7 +55,7 @@ try{
       await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
     await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
     await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
-    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
+    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1});
     // one existing booking per clinic, made through the back door
     const at=future+DAY;
     await setDoc(doc(f,'clinics/clinic-a/bookings/a1'),booking('a1','pa',at));
@@ -152,7 +152,7 @@ try{
   // ---- 10. the public listing needs a confirmed email, the portal does not ----
   const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
   const unverified=db('da'); // owns clinic-a, email not confirmed in this context
-  const entryA={id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1};
+  const entryA={id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1};
   await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-a'),entryA)));
   await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
   await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
@@ -162,6 +162,20 @@ try{
   await ok('suspending and removing the listing in one batch works',assertSucceeds((async()=>{const b=writeBatch(admin);b.set(doc(admin,'clinics/clinic-a'),clinic('clinic-a','da','suspended'));b.delete(doc(admin,'clinicDirectory/clinic-a'));return b.commit();})()));
   await ok('the listing is gone once the clinic is suspended',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the clinic is still listed');})());
   await ok('a suspended clinic owner cannot republish the listing',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
+
+  // ---- 12. the clinic profile: address, map link, specialty ----
+  await ok('a clinic signup with a bad map link is refused',assertFails(setDoc(doc(db('dz'),'clinics/clinic-dz'),{...clinic('clinic-dz','dz','active'),address:'الجيزة',mapsUrl:'not a link',specialtyId:'internal-medicine',specialtyCustom:''})));
+  await ok('a clinic signup with a full profile is accepted',assertSucceeds(setDoc(doc(db('dz'),'clinics/clinic-dz'),{...clinic('clinic-dz','dz','active'),address:'الجيزة',mapsUrl:'https://www.google.com/maps/place/30.0,31.2',specialtyId:'internal-medicine',specialtyCustom:''})));
+  const dzVerified=env.authenticatedContext('dz',{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
+  const profileCard=(over)=>({id:'clinic-dz',name:'عيادة د',specialtyId:'internal-medicine',specialtyCustom:'',address:'١٢ شارع التحرير، الدقي',mapsUrl:'https://maps.app.goo.gl/abc123',phone:'+201000000002',updatedAt:9,...over});
+  await ok('a card with a Google Maps link is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({}))));
+  await ok('a card with a free-text address instead of a map link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'١٢ شارع التحرير'}))));
+  await ok('a card with a non-Google https link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'https://example.com/place'}))));
+  await ok('a card with a plain http map link is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({mapsUrl:'http://maps.app.goo.gl/abc123'}))));
+  await ok('a card whose specialty is "other" with no words is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:''}))));
+  await ok('a card with a picked specialty and extra words is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'cardiology',specialtyCustom:'وأي حاجة'}))));
+  await ok('a card with "other" and the own words is accepted',assertSucceeds(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({specialtyId:'other',specialtyCustom:'طب رياضي'}))));
+  await ok('a card with an over long address is refused',assertFails(setDoc(doc(dzVerified,'clinicDirectory/clinic-dz'),profileCard({address:'x'.repeat(201)}))));
 
   console.log(`\n${pass} passed, ${fails.length} failed`);
   if(fails.length) console.log('FAILED:',fails.join(' | '));

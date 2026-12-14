@@ -3,6 +3,14 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./AuthScreen";
 import { createClinic, myClinicRequest } from "../lib/pilotBackend";
+import {
+  ADDRESS_MAX,
+  SPECIALTIES,
+  OTHER_SPECIALTY,
+  SPECIALTY_CUSTOM_MAX,
+  clinicProfileError,
+  normalizeMapsUrl,
+} from "../lib/clinicProfile";
 import "./clinic-polish.css";
 import "./pilot.css";
 
@@ -19,6 +27,10 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   const [clinicName, setClinicName] = useState("");
   const [doctorName, setDoctorName] = useState("");
   const [phone, setPhone] = useState("");
+  const [specialtyId, setSpecialtyId] = useState("");
+  const [specialtyCustom, setSpecialtyCustom] = useState("");
+  const [address, setAddress] = useState("");
+  const [mapsUrl, setMapsUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -56,10 +68,31 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
       setError("اكتب رقم موبايل مصري من ١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015، أو اكتبه بصيغة +20 أو 0020.");
       return;
     }
+    const profileError = clinicProfileError({
+      name: clinicName,
+      doctorName,
+      phone: mobile,
+      address,
+      mapsUrl,
+      specialtyId,
+      specialtyCustom,
+    });
+    if (profileError) {
+      setError(profileError);
+      return;
+    }
     setBusy(true);
     setError("");
     try {
-      await createClinic({ name: clinicName, doctorName, phone: mobile });
+      await createClinic({
+        name: clinicName,
+        doctorName,
+        phone: mobile,
+        address,
+        mapsUrl,
+        specialtyId,
+        specialtyCustom,
+      });
       // No approval step: the clinic is live, this account is its doctor, so reload into
       // the doctor portal with the new clinic resolved.
       window.location.hash = "#/doctor";
@@ -121,6 +154,65 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
                 placeholder="د. أحمد سامي"
               />
             </div>
+            <label htmlFor="clinic-specialty">التخصص</label>
+            <div className="auth-input-wrap">
+              <select
+                id="clinic-specialty"
+                required
+                value={specialtyId}
+                onChange={(event) => setSpecialtyId(event.target.value)}
+              >
+                <option value="">اختار التخصص</option>
+                {SPECIALTIES.map((item) => (
+                  <option key={item.id} value={item.id}>
+                    {item.ar}
+                  </option>
+                ))}
+              </select>
+            </div>
+            {specialtyId === OTHER_SPECIALTY && (
+              <>
+                <label htmlFor="clinic-specialty-custom">اكتب تخصصك</label>
+                <div className="auth-input-wrap">
+                  <input
+                    id="clinic-specialty-custom"
+                    required
+                    maxLength={SPECIALTY_CUSTOM_MAX}
+                    value={specialtyCustom}
+                    onChange={(event) => setSpecialtyCustom(event.target.value)}
+                    placeholder="مثال: طب رياضي"
+                  />
+                </div>
+              </>
+            )}
+            <label htmlFor="clinic-address">عنوان العيادة</label>
+            <div className="auth-input-wrap">
+              <input
+                id="clinic-address"
+                required
+                maxLength={ADDRESS_MAX}
+                value={address}
+                onChange={(event) => setAddress(event.target.value)}
+                placeholder="مثال: ١٢ شارع التحرير، الدقي، الجيزة"
+              />
+            </div>
+            <label htmlFor="clinic-maps">لينك العيادة على خرائط جوجل</label>
+            <div className="auth-input-wrap">
+              <input
+                id="clinic-maps"
+                required
+                dir="ltr"
+                inputMode="url"
+                value={mapsUrl}
+                onChange={(event) => setMapsUrl(event.target.value)}
+                onBlur={() => {
+                  const clean = normalizeMapsUrl(mapsUrl);
+                  if (clean) setMapsUrl(clean);
+                }}
+                placeholder="https://maps.app.goo.gl/..."
+              />
+            </div>
+            <p className="auth-hint">افتح المكان على خرائط جوجل، اضغط مشاركة، والصق اللينك هنا.</p>
             <label htmlFor="clinic-phone">رقم الموبايل</label>
             <div className="auth-input-wrap">
               <input

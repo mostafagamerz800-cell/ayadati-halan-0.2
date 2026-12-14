@@ -56,7 +56,7 @@ try{
       await setDoc(doc(f,`clinics/${cl}/members/${uid}`),{role:r});
     await setDoc(doc(f,'users/da'),{clinicId:'clinic-a',role:'doctor',updatedAt:1});
     await setDoc(doc(f,'users/db'),{clinicId:'clinic-b',role:'doctor',updatedAt:1});
-    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
+    await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:1});
     await setDoc(doc(f,'clinics/clinic-b/bookings/b1'),booking('b1','pb',future+DAY));
     await setDoc(doc(f,'clinics/clinic-b/bookings/b1/private/contact'),{phone:'+201012345679',updatedAt:1});
     await setDoc(doc(f,'clinics/clinic-b/slots/'+slotId(future+DAY)),{bookingId:'b1',slotAt:future+DAY,createdAt:1});
@@ -134,7 +134,7 @@ try{
     assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
       id:'clinic-a',name:'',specialty:{a:'b'},address:{nested:{deep:'x'.repeat(2000)}},phone:'+201000000001',updatedAt:2})));
   await ok('CONTROL a well formed card is accepted',
-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
+    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialtyId:'internal-medicine',specialtyCustom:'',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
   await ok('CONTROL an over long address is refused',
     assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',address:'x'.repeat(201),phone:'+201000000001',updatedAt:3})));
 

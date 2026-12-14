@@ -78,6 +78,23 @@ service cloud.firestore {
     function validId(id) {
       return id is string && id.size() > 0 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
+    // A Google Maps link, not free text: https, a Google Maps host, a maps path, and short.
+    function mapsUrlOk(u) {
+      return u is string && u.size() <= 512 && (
+        u.matches('^https://maps[.]app[.]goo[.]gl/.+')
+        || u.matches('^https://goo[.]gl/maps/.+')
+        || u.matches('^https://maps[.]google[.]com/maps.*')
+        || u.matches('^https://(www[.])?google[.]com/maps.*')
+        || u.matches('^https://(www[.])?google[.]com[.]eg/maps.*')
+      );
+    }
+    // The clinic's own words are only stored when "other" was picked, so the two can be told apart.
+    function specialtyOk(id, custom) {
+      return (id is string && id.matches('^[a-z][a-z0-9-]{1,40}$'))
+        && (custom is string && custom.size() <= 100)
+        // a picked specialty carries no free text, and "other" always carries the doctor's words
+        && (id == 'other' ? custom.size() > 0 : custom == '');
+    }
     function validPhone(p) {
       // Egyptian mobile, normalised to E.164. 010/011/012/015 prefixes.
       return p is string && p.matches('^\\+201[0125][0-9]{8}$');
@@ -101,7 +118,8 @@ service cloud.firestore {
         && (d.turn == null || (d.turn is int && d.turn > 0));
     }
     function validClinic(d, c) {
-      return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialty', 'status',
+      return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialtyId', 'specialtyCustom',
+                               'address', 'mapsUrl', 'status',
                                'ownerUid', 'createdAt', 'updatedAt', 'slotMinutes', 'openFrom', 'openTo'])
         && d.keys().hasAll(['id', 'name', 'doctorName', 'phone', 'status', 'ownerUid', 'createdAt', 'updatedAt'])
         && d.id == c
@@ -111,7 +129,9 @@ service cloud.firestore {
         && d.status in ['pending', 'active', 'suspended']
         && d.ownerUid is string && validId(d.ownerUid)
         && d.createdAt is int && d.updatedAt is int
-        && (!('specialty' in d) || (d.specialty is string && d.specialty.size() <= 100))
+        && (!('address' in d) || (d.address is string && d.address.size() <= 200))
+        && (!('mapsUrl' in d) || d.mapsUrl == '' || mapsUrlOk(d.mapsUrl))
+        && (!('specialtyId' in d) || (!('specialtyCustom' in d) || specialtyOk(d.specialtyId, d.specialtyCustom)))
         && (!('slotMinutes' in d) || (d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120))
         && (!('openFrom' in d) || (d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
         && (!('openTo' in d) || (d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
@@ -203,15 +223,19 @@ service cloud.firestore {
           && request.auth.token.email_verified == true
           && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid
           && get(clinicPath(c)).data.status == 'active'))
-        && request.resource.data.keys().hasOnly(['id', 'name', 'specialty', 'address', 'phone', 'updatedAt',
+        && request.resource.data.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'address',
+                                                 'mapsUrl', 'phone', 'updatedAt',
                                                  'slotMinutes', 'openFrom', 'openTo'])
         && request.resource.data.id == c
         && validPhone(request.resource.data.phone)
         // Every field on a public card is a string of known length. An empty name or an
         // object smuggled into the address used to pass.
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
-        && (!('specialty' in request.resource.data) || (request.resource.data.specialty is string && request.resource.data.specialty.size() <= 100))
         && (!('address' in request.resource.data) || (request.resource.data.address is string && request.resource.data.address.size() <= 200))
+        && (!('mapsUrl' in request.resource.data) || request.resource.data.mapsUrl == '' || mapsUrlOk(request.resource.data.mapsUrl))
+        && (!('specialtyId' in request.resource.data)
+            || specialtyOk(request.resource.data.specialtyId,
+                           ('specialtyCustom' in request.resource.data) ? request.resource.data.specialtyCustom : ''))
         && (!('slotMinutes' in request.resource.data) || (request.resource.data.slotMinutes is int && request.resource.data.slotMinutes >= 5 && request.resource.data.slotMinutes <= 120))
         && (!('openFrom' in request.resource.data) || (request.resource.data.openFrom is string && request.resource.data.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
         && (!('openTo' in request.resource.data) || (request.resource.data.openTo is string && request.resource.data.openTo.matches('^[0-9]{2}:[0-9]{2}$')));

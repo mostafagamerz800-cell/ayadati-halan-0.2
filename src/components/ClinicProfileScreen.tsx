@@ -1,0 +1,205 @@
+import { useEffect, useState } from "react";
+import {
+  ADDRESS_MAX,
+  OTHER_SPECIALTY,
+  SPECIALTIES,
+  SPECIALTY_CUSTOM_MAX,
+  clinicFactSheet,
+  clinicProfileError,
+  normalizeMapsUrl,
+  specialtyLabel,
+} from "../lib/clinicProfile";
+import { loadClinicProfile, pilotClinicId, pilotSubscribe, saveClinicProfile, type LoadedClinicProfile } from "../lib/pilotBackend";
+import "./pilot.css";
+
+/**
+ * The owner's edit screen for the clinic profile: the same facts the signup form asks for,
+ * editable afterwards, saved to the clinic document and the public listing in one write.
+ * The fact sheet at the bottom is the text the assistant is given, so the owner can see
+ * exactly what it knows.
+ */
+export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
+  const [profile, setProfile] = useState<LoadedClinicProfile | null>(null);
+  const [name, setName] = useState("");
+  const [doctorName, setDoctorName] = useState("");
+  const [phone, setPhone] = useState("");
+  const [specialtyId, setSpecialtyId] = useState("");
+  const [specialtyCustom, setSpecialtyCustom] = useState("");
+  const [address, setAddress] = useState("");
+  const [mapsUrl, setMapsUrl] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState("");
+
+  useEffect(() => {
+    // The clinic id is resolved when the session loads, so a direct visit to this route can
+    // arrive before it is known. Wait for it instead of showing "no clinic" too early.
+    let live = true;
+    let filled = false;
+    const attempt = async () => {
+      if (filled) return;
+      const id = pilotClinicId();
+      if (!id) return;
+      const loaded = await loadClinicProfile(id);
+      if (!live || !loaded || filled) return;
+      filled = true;
+      setProfile(loaded);
+      setName(loaded.name);
+      setDoctorName(loaded.doctorName);
+      setPhone(loaded.phone);
+      setSpecialtyId(loaded.specialtyId);
+      setSpecialtyCustom(loaded.specialtyCustom);
+      setAddress(loaded.address);
+      setMapsUrl(loaded.mapsUrl);
+    };
+    void attempt();
+    const unsubscribe = pilotSubscribe(() => {
+      void attempt();
+    });
+    return () => {
+      live = false;
+      unsubscribe();
+    };
+  }, []);
+
+  const submit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (busy || !profile) return;
+    const input = { name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom };
+    const problem = clinicProfileError(input);
+    if (problem) {
+      setError(problem);
+      setSaved("");
+      return;
+    }
+    setBusy(true);
+    setError("");
+    setSaved("");
+    try {
+      await saveClinicProfile({ ...input, id: profile.id });
+      setSaved(profile.emailVerified ? "اتحفظ، والبطاقة العامة اتحدّثت." : "اتحفظ. البطاقة العامة هتظهر بعد تأكيد الإيميل.");
+      setProfile({ ...profile, ...input, listed: profile.listed || profile.emailVerified });
+    } catch {
+      setError("التغيير ما اتحفظش. راجع البيانات وحاول تاني.");
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  if (!profile && error) {
+    return (
+      <main className="portal-session-status" dir="rtl">
+        <p role="alert">{error}</p>
+        <button className="portal-button" type="button" onClick={onBack}>
+          رجوع
+        </button>
+      </main>
+    );
+  }
+  if (!profile) {
+    return (
+      <main className="portal-session-status" dir="rtl">
+        <p role="status">جاري تحميل بيانات العيادة...</p>
+      </main>
+    );
+  }
+
+  const factSheet = clinicFactSheet({ name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom });
+
+  return (
+    <main className="clinic-profile" dir="rtl" lang="ar">
+      <div className="clinic-profile-head">
+        <h1>بيانات العيادة</h1>
+        <button className="portal-button" type="button" onClick={onBack}>
+          رجوع
+        </button>
+      </div>
+      <p className="clinic-profile-sub">
+        البيانات دي هي اللي بتظهر للمرضى في الدليل، وهي نفس اللي بتوصل للمساعد عشان يجاوب على
+        أسئلة المكان. العنوان ولينك الخريطة لازم يكونوا صح.
+      </p>
+      <form className="auth-form clinic-request-form" onSubmit={submit} noValidate>
+        <label htmlFor="profile-name">اسم العيادة</label>
+        <div className="auth-input-wrap">
+          <input id="profile-name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
+        </div>
+        <label htmlFor="profile-doctor">اسم الدكتور</label>
+        <div className="auth-input-wrap">
+          <input id="profile-doctor" maxLength={100} value={doctorName} onChange={(e) => setDoctorName(e.target.value)} />
+        </div>
+        <label htmlFor="profile-specialty">التخصص</label>
+        <div className="auth-input-wrap">
+          <select id="profile-specialty" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
+            <option value="">اختار التخصص</option>
+            {SPECIALTIES.map((item) => (
+              <option key={item.id} value={item.id}>
+                {item.ar}
+              </option>
+            ))}
+          </select>
+        </div>
+        {specialtyId === OTHER_SPECIALTY && (
+          <>
+            <label htmlFor="profile-specialty-custom">اكتب تخصصك</label>
+            <div className="auth-input-wrap">
+              <input
+                id="profile-specialty-custom"
+                maxLength={SPECIALTY_CUSTOM_MAX}
+                value={specialtyCustom}
+                onChange={(e) => setSpecialtyCustom(e.target.value)}
+              />
+            </div>
+          </>
+        )}
+        <label htmlFor="profile-address">عنوان العيادة</label>
+        <div className="auth-input-wrap">
+          <input
+            id="profile-address"
+            maxLength={ADDRESS_MAX}
+            value={address}
+            onChange={(e) => setAddress(e.target.value)}
+          />
+        </div>
+        <label htmlFor="profile-maps">لينك العيادة على خرائط جوجل</label>
+        <div className="auth-input-wrap">
+          <input
+            id="profile-maps"
+            dir="ltr"
+            inputMode="url"
+            value={mapsUrl}
+            onChange={(e) => setMapsUrl(e.target.value)}
+            onBlur={() => {
+              const clean = normalizeMapsUrl(mapsUrl);
+              if (clean) setMapsUrl(clean);
+            }}
+            placeholder="https://maps.app.goo.gl/..."
+          />
+        </div>
+        <label htmlFor="profile-phone">رقم الموبايل</label>
+        <div className="auth-input-wrap">
+          <input id="profile-phone" type="tel" dir="ltr" inputMode="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+        </div>
+        {error && (
+          <div className="auth-alert" role="alert">
+            <p>{error}</p>
+          </div>
+        )}
+        {saved && (
+          <p className="clinic-profile-saved" role="status">
+            {saved}
+          </p>
+        )}
+        <button className="auth-submit" type="submit" disabled={busy}>
+          {busy ? "جارٍ الحفظ..." : "احفظ بيانات العيادة"}
+        </button>
+      </form>
+      <section className="clinic-profile-facts">
+        <h2>اللي المساعد هيقوله عن العيادة</h2>
+        <pre>{factSheet}</pre>
+        <p className="clinic-profile-sub">
+          التخصص المسجّل: {specialtyLabel(specialtyId, specialtyCustom, "ar") || "لسه مش متحدد"}
+        </p>
+      </section>
+    </main>
+  );
+}

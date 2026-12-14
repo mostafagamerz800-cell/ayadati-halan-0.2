@@ -51,7 +51,9 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     setBusy(clinic.id);
     setError("");
     try {
-      await approveClinic(clinic, (specialty[clinic.id] || "").trim().slice(0, 100));
+      // The admin types the specialty in their own words, so it is stored as the clinic's own
+      // wording rather than as a picked id: the two are kept apart on purpose.
+      await approveClinic(clinic, "other", (specialty[clinic.id] || "").trim().slice(0, 100));
       await load();
     } catch {
       setError("الموافقة ما اتحفظتش. حدّث الصفحة وحاول تاني.");

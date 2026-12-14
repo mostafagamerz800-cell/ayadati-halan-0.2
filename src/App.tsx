@@ -92,6 +92,7 @@ export interface Tenant {
   reviewScore: string;
   consultationFee: number;
   address: string;
+  mapsUrl: string;
   phone: string;
   secretaryPhone: string;
   email: string;
@@ -124,6 +125,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
     reviewScore: '4.9/5',
     consultationFee: 500,
     address: 'Demo location only',
+    mapsUrl: '',
     phone: 'DEMO-NO-CONTACT',
     secretaryPhone: 'DEMO-NO-CONTACT',
     email: 'demo@example.invalid',
@@ -158,6 +160,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
     reviewScore: '5.0/5',
     consultationFee: 750,
     address: 'Demo location only',
+    mapsUrl: '',
     phone: 'DEMO-NO-CONTACT',
     secretaryPhone: 'DEMO-NO-CONTACT',
     email: 'demo@example.invalid',
@@ -192,6 +195,7 @@ const INITIAL_SAAS_TENANTS: Tenant[] = [
     reviewScore: '4.9/5',
     consultationFee: 450,
     address: 'Demo location only',
+    mapsUrl: '',
     phone: 'DEMO-NO-CONTACT',
     secretaryPhone: 'DEMO-NO-CONTACT',
     email: 'demo@example.invalid',
@@ -292,6 +296,7 @@ const SaasAuthModal: React.FC<SaasAuthModalProps> = ({
       tagline: `Professional ${docForm.specialty} Care by ${docForm.doctorName}`,
       bio: `Experienced specialist in ${docForm.specialty} committed to advanced clinical treatments and compassionate care.`,
       qualifications: docForm.qualifications ? docForm.qualifications.split(',').map((s: string) => s.trim()) : ['MD Specialist', 'Board Certified'],
+      mapsUrl: '',
       rating: '5.0 / 5.0',
       reviewScore: '5.0/5',
       consultationFee: Number(docForm.consultationFee) || 500,
@@ -1171,14 +1176,19 @@ export function resolveTemplateVariables(
   templateText: string,
   patient: TodayAppointment,
   doctorName: string,
-  reminderLeadTime?: string
+  reminderLeadTime?: string,
+  mapsUrl?: string
 ): string {
+  // The patient gets the map link, not a description of the address: WhatsApp turns the link
+  // into a tap that opens the place, and a written address is what people get wrong.
+  const map = (mapsUrl || '').trim();
   return templateText
     .replace(/\{اسم_المريض\}|\{patient_name\}/g, patient.name)
     .replace(/\{التاريخ\}|\{date\}/g, patient.dateLabel || '2026-11-05')
     .replace(/\{الساعة\}|\{time\}/g, patient.time)
     .replace(/\{اسم_الدكتور\}|\{doctor_name\}/g, doctorName)
-    .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة');
+    .replace(/\{وقت_التذكير\}|\{reminder_lead\}/g, reminderLeadTime || 'قبل الموعد بـ 24 ساعة')
+    .replace(/\{رابط_الخريطة\}|\{maps_link\}/g, map);
 }
 
 export interface WhatsAppPatientAlertsSectionProps {
@@ -1217,7 +1227,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
   });
   const [templates, setTemplates] = useState<Record<WaTemplateType, string>>(() => {
     const defaults: Record<WaTemplateType, string> = {
-      booking_confirm: `مرحباً {اسم_المريض}، تم تأكيد حجز موعدكم في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة}. نتمنى لكم دوام الصحة.`,
+      booking_confirm: `مرحباً {اسم_المريض}، تم تأكيد حجز موعدكم في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة}. موقع العيادة على الخريطة: {رابط_الخريطة} نتمنى لكم دوام الصحة.`,
       appointment_reminder: `تذكير للمريض/ة {اسم_المريض}: موعد الكشف في عيادة {اسم_الدكتور} يوم {التاريخ} الساعة {الساعة} ({وقت_التذكير}). برجاء الحضور قبل الموعد بـ 15 دقيقة.`,
       reschedule_cancel: `عناية الأستاذ/ة {اسم_المريض}، بخصوص موعدكم يوم {التاريخ} الساعة {الساعة} في عيادة {اسم_الدكتور}، يرجى التواصل معنا لتنسيق تعديل أو إلغاء الموعد.`
     };
@@ -1528,7 +1538,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
                   onClick={() => {
                     setActiveTemplateKey(item.key);
                     const samplePt = appointments[0] || SEEDED_TODAY_APPOINTMENTS[0];
-                    setAlertMessage(resolveTemplateVariables(templates[item.key], samplePt, tenant.doctorName, reminderLeadTime));
+                    setAlertMessage(resolveTemplateVariables(templates[item.key], samplePt, tenant.doctorName, reminderLeadTime, tenant.mapsUrl));
                   }}
                   className={`py-2.5 px-3 rounded-xl border transition-all cursor-pointer flex items-center justify-between ${
                     activeTemplateKey === item.key
@@ -1552,7 +1562,7 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
                   type="button"
                   onClick={() => {
                     const samplePt = appointments[0] || SEEDED_TODAY_APPOINTMENTS[0];
-                    setAlertMessage(resolveTemplateVariables(templates[activeTemplateKey], samplePt, tenant.doctorName, reminderLeadTime));
+                    setAlertMessage(resolveTemplateVariables(templates[activeTemplateKey], samplePt, tenant.doctorName, reminderLeadTime, tenant.mapsUrl));
                   }}
                   className="text-xs font-bold text-[#214f45] hover:underline cursor-pointer"
                 >
@@ -1666,7 +1676,8 @@ export const WhatsAppPatientAlertsSection: React.FC<WhatsAppPatientAlertsSection
                   templates[activeTemplateKey],
                   patient,
                   tenant.doctorName,
-                  reminderLeadTime
+                  reminderLeadTime,
+                  tenant.mapsUrl
                 );
                 const waLink = buildWaMeLink(patient.phone, alertMessage);
                 const waTemplateLink = buildWaMeLink(patient.phone, personalizedTemplateMsg);

@@ -5,6 +5,7 @@ import { AuthScreen } from "./AuthScreen";
 import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
+import { ClinicProfileScreen } from "./ClinicProfileScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
   DoctorPortal,
@@ -158,6 +159,14 @@ export function PilotApp() {
         />
       </>
     );
+  if (route.startsWith("#/clinic/profile"))
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <ClinicProfileScreen onBack={() => go("#/portals")} />
+      </>
+    );
   if (route.startsWith("#/clinic/"))
     return (
       <>
@@ -174,6 +183,11 @@ export function PilotApp() {
           >
             {currentUser ? "بوابتي" : "اختيار البوابة"}
           </button>
+          {currentUser && (currentUser.role === "doctor" || currentUser.role === "admin") && (
+            <button className="portal-button" onClick={() => go("#/clinic/profile")}>
+              بيانات العيادة
+            </button>
+          )}
         </nav>
         <ClinicExperience
           tenantLabel="عيادة التجربة الواحدة"

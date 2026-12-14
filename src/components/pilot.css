@@ -53,3 +53,15 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
   margin-top: 10px;
   justify-self: start;
 }
+
+
+/* clinic profile screen */
+.clinic-profile { max-width: 720px; margin: 0 auto; padding: 24px 16px 64px; }
+.clinic-profile-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.clinic-profile-head h1 { font-size: 1.4rem; margin: 0; }
+.clinic-profile-sub { color: #6b7280; font-size: 0.9rem; line-height: 1.7; margin: 8px 0 16px; }
+.clinic-profile-saved { color: #047857; font-size: 0.9rem; margin: 8px 0 0; }
+.clinic-profile-facts { margin-top: 32px; border-top: 1px solid rgba(0,0,0,0.08); padding-top: 16px; }
+.clinic-profile-facts h2 { font-size: 1rem; margin: 0 0 8px; }
+.clinic-profile-facts pre { direction: rtl; white-space: pre-wrap; background: rgba(0,0,0,0.03); padding: 12px; border-radius: 8px; font-size: 0.85rem; line-height: 1.8; }
+.auth-hint { color: #6b7280; font-size: 0.8rem; margin: -4px 0 12px; }

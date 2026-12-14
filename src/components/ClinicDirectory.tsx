@@ -83,6 +83,21 @@ export function ClinicDirectory({
                 <p>
                   <bdi>{tenant.specialty}</bdi>
                 </p>
+                {tenant.address && (
+                  <p className="field-hint">
+                    <bdi>{tenant.address}</bdi>
+                  </p>
+                )}
+                {tenant.mapsUrl && (
+                  <a
+                    className="text-link"
+                    href={tenant.mapsUrl}
+                    target="_blank"
+                    rel="noreferrer noopener"
+                  >
+                    {lang === "ar" ? "افتح الموقع على الخريطة" : "Open the location in Maps"}
+                  </a>
+                )}
                 <p className="field-hint">
                   {translate(lang, "text_5892cee8d6")}
                 </p>
@@ -115,6 +130,12 @@ export function ClinicDirectory({
             <bdi>{preview.doctorName}</bdi> ·{" "}
             {translate(lang, "text_65a94475b0")}
           </p>
+          {preview.address && <p className="field-hint"><bdi>{preview.address}</bdi></p>}
+          {preview.mapsUrl && (
+            <a className="text-link" href={preview.mapsUrl} target="_blank" rel="noreferrer noopener">
+              {lang === "ar" ? "الموقع على الخريطة" : "Location in Maps"}
+            </a>
+          )}
           <BookingStepper lang={lang} config={getClinicConfig(preview.id)} />
         </AccessibleDialog>
       )}

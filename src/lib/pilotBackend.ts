@@ -3,6 +3,7 @@ import {onAuthStateChanged} from 'firebase/auth';
 import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
+import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
 export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
 export const DEFAULT_CLINIC = 'pilot-clinic-1';
 const REQUEST_KEY = 'ayadati.clinicRequest';
@@ -212,35 +213,44 @@ export async function listClinics():Promise<PendingClinic[]>{
 // One approval: the clinic goes active, the owner becomes its doctor, and the owner's
 // account gets the pointer the app resolves its clinic and role from. Also the public
 // directory entry a visitor searches.
-export async function approveClinic(clinic:PendingClinic,specialty=''){
+export async function approveClinic(clinic:PendingClinic,specialtyId='other',specialtyCustom='',address='',mapsUrl=''){
  return pilotAction(async()=>{
   const admin=auth.currentUser;if(!admin)throw Error('Sign in first');
   const phone=normalizeEgyptianMobile(clinic.phone);
   if(!phone)throw Error('Phone must be an Egyptian mobile');
   const now=Date.now();
   const batch=writeBatch(db);
-  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,specialty,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  const maps=normalizeMapsUrl(mapsUrl)||'';
+  const custom=specialtyId==='other'?specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
+  batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:clinic.doctorName,phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
-  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,specialty,address:'',phone,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
   await batch.commit();
  });
 }
-export async function listDirectory():Promise<{id:string;name:string;specialty:string;address:string;phone:string}[]>{
+export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string};
+export async function listDirectory():Promise<DirectoryEntry[]>{
  try{
   const snap=await getDocs(collection(db,'clinicDirectory'));
-  return snap.docs.map(d=>{const x=d.data();return{id:String(x.id||d.id),name:String(x.name||''),specialty:String(x.specialty||''),address:String(x.address||''),phone:String(x.phone||'')};});
+  return snap.docs.map(d=>{const x=d.data();return{
+   id:String(x.id||d.id),name:String(x.name||''),
+   specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
+   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
+  };});
  }catch{return [];}
 }
 
 // A doctor signs up a clinic and starts working in it immediately: the clinic is active, the
 // owner is its doctor, and the account pointer is written in the same batch. No approval step,
 // no waiting for a human. The public listing is a separate step (publishDirectory).
-export async function createClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
+export async function createClinic(input:ClinicProfileInput):Promise<string>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');
  const phone=normalizeEgyptianMobile(input.phone);
  if(!phone)throw Error('Phone must be an Egyptian mobile');
+ const maps=normalizeMapsUrl(input.mapsUrl);
+ if(maps===null)throw Error('The map link must be a Google Maps https link');
  const id=`clinic-${user.uid.slice(0,10).toLowerCase()}`;
  const now=Date.now();
  const batch=writeBatch(db);
@@ -248,6 +258,10 @@ export async function createClinic(input:{name:string;doctorName:string;phone:st
   id,name:input.name.trim().slice(0,100),doctorName:input.doctorName.trim().slice(0,100),
   phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
+  address:input.address.trim().slice(0,ADDRESS_MAX),
+  mapsUrl:maps,
+  specialtyId:input.specialtyId,
+  specialtyCustom:input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'',
  });
  batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
  batch.set(doc(db,`users/${user.uid}`),{clinicId:id,role:'doctor',updatedAt:now});
@@ -255,26 +269,74 @@ export async function createClinic(input:{name:string;doctorName:string;phone:st
  window.localStorage.setItem(REQUEST_KEY,id);
  return id;
 }
-// The public listing, and the one check that guards it: a confirmed email on the account.
-// The portal never waits for this; only the directory entry does.
-export const emailVerified=()=>!!auth.currentUser?.emailVerified;
-export async function publishDirectory(input:{specialty?:string;address?:string}):Promise<void>{
+
+/** What the owner's edit screen loads: the clinic document plus whether it is listed. */
+export type LoadedClinicProfile = ClinicProfileInput & {id:string;status:string;listed:boolean;emailVerified:boolean};
+
+export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicProfile|null>{
+ const snap=await getDoc(doc(db,`clinics/${clinicId}`));
+ if(!snap.exists())return null;
+ const c=snap.data() as Record<string,unknown>;
+ let listed=false;
+ try{ listed=(await getDoc(doc(db,`clinicDirectory/${clinicId}`))).exists(); }catch{ listed=false; }
+ return {
+  id:clinicId,
+  name:String(c.name||''),
+  doctorName:String(c.doctorName||''),
+  phone:String(c.phone||''),
+  address:String(c.address||''),
+  mapsUrl:String(c.mapsUrl||''),
+  specialtyId:String(c.specialtyId||''),
+  specialtyCustom:String(c.specialtyCustom||''),
+  slotMinutes:Number(c.slotMinutes||20),
+  openFrom:String(c.openFrom||'09:00'),
+  openTo:String(c.openTo||'17:00'),
+  status:String(c.status||'active'),
+  listed,
+  emailVerified:!!auth.currentUser?.emailVerified,
+ };
+}
+
+/**
+ * The owner saves their clinic: the clinic document always, and the public listing in the same
+ * batch once the account has a confirmed email. One save, so the card a patient sees and the
+ * facts the rest of the app uses cannot drift apart.
+ */
+export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<void>{
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user)throw Error('Sign in first');
-  if(!user.emailVerified)throw Error('Confirm your email first');
-  const snap=await getDoc(doc(db,`clinics/${clinicId}`));
-  if(!snap.exists())throw Error('No clinic');
-  const c=snap.data();
-  const phone=normalizeEgyptianMobile(String(c.phone||''));
+  const phone=normalizeEgyptianMobile(input.phone);
   if(!phone)throw Error('Phone must be an Egyptian mobile');
+  const maps=normalizeMapsUrl(input.mapsUrl);
+  if(maps===null)throw Error('The map link must be a Google Maps https link');
+  const snap=await getDoc(doc(db,`clinics/${input.id}`));
+  if(!snap.exists())throw Error('No clinic');
+  const c=snap.data() as Record<string,unknown>;
+  if(String(c.ownerUid||'')!==user.uid)throw Error('Not your clinic');
   const now=Date.now();
-  await setDoc(doc(db,`clinicDirectory/${clinicId}`),{
-   id:clinicId,name:String(c.name||''),specialty:(input.specialty||'').slice(0,100),
-   address:(input.address||'').slice(0,200),phone,updatedAt:now,
-   slotMinutes:Number(c.slotMinutes)||20,openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
+  const name=input.name.trim().slice(0,100);
+  const doctorName=input.doctorName.trim().slice(0,100);
+  const address=input.address.trim().slice(0,ADDRESS_MAX);
+  const specialtyCustom=input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'';
+  const batch=writeBatch(db);
+  batch.update(doc(db,`clinics/${input.id}`),{
+   name,doctorName,phone,address,mapsUrl:maps,specialtyId:input.specialtyId,specialtyCustom,updatedAt:now,
   });
+  if(user.emailVerified && String(c.status||'')==='active'){
+   batch.set(doc(db,`clinicDirectory/${input.id}`),{
+    id:input.id,name,phone,address,mapsUrl:maps,
+    specialtyId:input.specialtyId,specialtyCustom,
+    slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
+    updatedAt:now,
+   });
+  }
+  await batch.commit();
  });
 }
+
+// Whether the account has a confirmed email, which is what the public listing needs.
+export const emailVerified=()=>!!auth.currentUser?.emailVerified;
+
 // Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
 // Suspending takes the public listing with it in the same write, because the rules refuse
 // a clinic that is not active keeping a directory entry. Reactivating does not put the
