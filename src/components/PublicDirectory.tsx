@@ -95,8 +95,14 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     if (!open) return;
     setBooked(null);
     setBookingError("");
+    // Listing a clinic's times needs a signed-in account. A visitor with none gets the
+    // sign-in prompt instead, not a spinner that never settles.
+    if (!uid) {
+      setSlots(null);
+      return;
+    }
     loadSlots(open.id, day);
-  }, [open?.id, day, loadSlots]);
+  }, [open?.id, day, loadSlots, uid]);
 
   const submitBooking = async () => {
     if (!open) return;
@@ -222,6 +228,22 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               ) : (
                 <div className="directory-booking">
                   <h2>{ar ? "احجز في العيادة دي" : "Book at this clinic"}</h2>
+                  {!uid && (
+                    <div className="directory-empty">
+                      <p>
+                        {ar
+                          ? "الحجز محتاج حساب. سجّل دخولك أو اعمل حساب في بوابة المريض، وبعدين ارجع للعيادة دي واختار ميعادك."
+                          : "Booking needs an account. Sign in or create one in the patient portal, then come back to this clinic and pick a time."}
+                      </p>
+                      <div className="directory-actions">
+                        <button className="clinic-button primary" onClick={() => { window.location.hash = "#/portals"; }}>
+                          {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                  {uid && (
+                    <>
                   <label className="directory-filter" htmlFor="booking-day">
                     <span>{ar ? "اليوم" : "Day"}</span>
                     <input id="booking-day" type="date" min={todayKey} value={day} onChange={(event) => setDay(event.target.value)} />
@@ -275,22 +297,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                       {bookingBusy ? (ar ? "بيتحفظ..." : "Saving...") : ar ? "أكد الحجز" : "Confirm the booking"}
                     </button>
                   </div>
-                  {!uid && (
-                    <p className="directory-note">
-                      {ar
-                        ? "الحجز محتاج حساب. لو معندكش حساب، بوابة المريض بتعملك واحد في دقيقة. "
-                        : "Booking needs an account. If you do not have one, the patient portal makes one in a minute. "}
-                      <button
-                        className="text-link"
-                        onClick={() => {
-                          if (open)
-                            saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id });
-                          window.location.hash = "#/portals";
-                        }}
-                      >
-                        {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
-                      </button>
-                    </p>
+                    </>
                   )}
                 </div>
               )}

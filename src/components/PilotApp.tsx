@@ -6,7 +6,8 @@ import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
-import { pilotClinicId } from "../lib/pilotBackend";
+import { pilotClinicId, watchMyBookingsAcrossClinics } from "../lib/pilotBackend";
+import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
 import { NoticesScreen } from "./NoticesScreen";
@@ -61,6 +62,16 @@ export function PilotApp() {
     return () => {
       alive = false;
     };
+  }, [firebaseUser?.uid]);
+  // A patient's own bookings from every clinic they have booked at, merged with the clinic
+  // this session resolved. The rules return only bookings this account created.
+  const [crossClinicRows, setCrossClinicRows] = useState<MvpBooking[]>([]);
+  useEffect(() => {
+    if (!firebaseUser) {
+      setCrossClinicRows([]);
+      return;
+    }
+    return watchMyBookingsAcrossClinics(setCrossClinicRows);
   }, [firebaseUser?.uid]);
   useEffect(() => pilotSubscribe(() => refresh((n) => n + 1)), []);
   useEffect(() => {
@@ -358,7 +369,13 @@ export function PilotApp() {
         />
       </>
     );
-  const rows = pilotBookings().sort((a, b) => b.createdAt - a.createdAt);
+  const rows = (() => {
+    const base = pilotBookings();
+    if (role !== "patient") return [...base].sort((a, b) => b.createdAt - a.createdAt);
+    const byId = new Map(base.map((booking) => [booking.id, booking] as const));
+    crossClinicRows.forEach((booking) => byId.set(booking.id, booking));
+    return [...byId.values()].sort((a, b) => b.createdAt - a.createdAt);
+  })();
   const common = {
     name: currentUser.name,
     rows,

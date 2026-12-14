@@ -1,6 +1,6 @@
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
@@ -41,6 +41,14 @@ export const pilotError=()=>error;
 export const pilotReady=()=>ready;
 export const pilotPendingWrites=()=>pendingWrites;
 export const pilotSubscribe=(f:()=>void)=>{listeners.add(f);return ()=>{listeners.delete(f);}};
+// Every booking this patient made, at any clinic. The rules allow this one collection-group
+// read only for bookings the caller created.
+export function watchMyBookingsAcrossClinics(onRows:(rows:MvpBooking[])=>void):()=>void{
+ const user=auth.currentUser; if(!user) return ()=>{};
+ return onSnapshot(query(collectionGroup(db,'bookings'),where('createdBy','==',user.uid)),snap=>{
+  onRows(snap.docs.map(d=>d.data() as MvpBooking));
+ },()=>onRows([]));
+}
 export const ownPilotBooking=()=>cache.filter(x=>x.createdBy===auth.currentUser?.uid).sort((a,b)=>b.createdAt-a.createdAt)[0]||null;
 export const pilotLastId=()=>ownPilotBooking()?.id||null;
 export async function loadPilotRole(uid:string){
