@@ -26,7 +26,7 @@ const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',pass,name);}catch
 async function book(f,clinicId,id,uid,at,phone='+201012345678'){
   const b=writeBatch(f);
   b.set(doc(f,`clinics/${clinicId}/bookings/${id}`),booking(id,uid,at));
-  b.set(doc(f,`clinics/${clinicId}/slots/${slotId(at)}`),{bookingId:id,uid,slotAt:at,createdAt:1});
+  b.set(doc(f,`clinics/${clinicId}/slots/${slotId(at)}`),{bookingId:id,slotAt:at,createdAt:1});
   b.set(doc(f,`clinics/${clinicId}/bookings/${id}/private/contact`),{phone,updatedAt:1});
   b.set(doc(f,`alerts/${id}`),{clinicId,bookingId:id,createdAt:1,status:'new',handledAt:null});
   return b.commit();
@@ -92,7 +92,7 @@ try{
   await ok('a real mobile is accepted',assertSucceeds(book(pa,'clinic-a','a6','pa',future+8*DAY,'+201512345678')));
   await ok('a past slot cannot be booked',assertFails(book(pa,'clinic-a','a7','pa',past)));
   await ok('a booking in a pending clinic is refused',assertFails(book(dp,'clinic-p','p1','dp',future+9*DAY)));
-  await ok('a booking cannot name another creator',assertFails((async()=>{const f=pa;const b=writeBatch(f);const rec={...booking('a8','pb',future+10*DAY)};b.set(doc(f,'clinics/clinic-a/bookings/a8'),rec);b.set(doc(f,'clinics/clinic-a/slots/'+slotId(future+10*DAY)),{bookingId:'a8',uid:'pa',slotAt:future+10*DAY,createdAt:1});b.set(doc(f,'clinics/clinic-a/bookings/a8/private/contact'),{phone:'+201012345678',updatedAt:1});return b.commit();})()));
+  await ok('a booking cannot name another creator',assertFails((async()=>{const f=pa;const b=writeBatch(f);const rec={...booking('a8','pb',future+10*DAY)};b.set(doc(f,'clinics/clinic-a/bookings/a8'),rec);b.set(doc(f,'clinics/clinic-a/slots/'+slotId(future+10*DAY)),{bookingId:'a8',slotAt:future+10*DAY,createdAt:1});b.set(doc(f,'clinics/clinic-a/bookings/a8/private/contact'),{phone:'+201012345678',updatedAt:1});return b.commit();})()));
 
   for(const [index,phone] of ['+201012345678','+201112345678','+201212345678','+201512345678'].entries())
     await ok(`accepts canonical mobile ${index+1}`,assertSucceeds(book(pa,'clinic-a',`mobile-${index}`,'pa',future+(20+index)*DAY,phone)));

@@ -258,7 +258,6 @@ service cloud.firestore {
         && request.resource.data.turn == null
         && request.resource.data.slotAt > request.time.toMillis()
         && getAfter(slotPath(c, request.resource.data.slotId)).data.bookingId == id
-        && getAfter(slotPath(c, request.resource.data.slotId)).data.uid == request.auth.uid
         && getAfter(slotPath(c, request.resource.data.slotId)).data.slotAt == request.resource.data.slotAt
         && validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone);
 
@@ -350,13 +349,15 @@ service cloud.firestore {
     }
 
     // One document per taken slot. Creating it is what makes double booking impossible.
+    // A slot used to carry the uid of the patient who took it, and any signed-in account could
+    // list every clinic's slots, so an account id could be tied to an appointment time. The
+    // uid is gone: who holds the slot is read from the booking instead.
     match /clinics/{c}/slots/{slotId} {
       allow get, list: if signed();
       allow create: if signed()
         && clinicOpen(c)
         && slotId.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9]{2}:[0-9]{2}$')
-        && request.resource.data.keys().hasOnly(['bookingId', 'uid', 'slotAt', 'createdAt'])
-        && request.resource.data.uid == request.auth.uid
+        && request.resource.data.keys().hasOnly(['bookingId', 'slotAt', 'createdAt'])
         && request.resource.data.slotAt > request.time.toMillis()
         && validId(request.resource.data.bookingId)
         && getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
@@ -365,7 +366,8 @@ service cloud.firestore {
       // Deleting the lock on its own left a live booking holding a time anyone could take.
       allow delete: if signed()
         && getAfter(bookingPath(c, resource.data.bookingId)).data.status in ['cancelled', 'no-show', 'done']
-        && (resource.data.uid == request.auth.uid || role(c, 'receptionist') || isAdmin());
+        && (get(bookingPath(c, resource.data.bookingId)).data.createdBy == request.auth.uid
+            || role(c, 'receptionist') || isAdmin());
     }
 
     // ---------- queue metadata ----------

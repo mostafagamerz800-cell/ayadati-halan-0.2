@@ -123,7 +123,7 @@ export async function addPilotBooking(data:BookingDraft):Promise<MvpBooking>{
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
   batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
-  batch.set(doc(db,`${base()}/slots/${data.slotId}`),{bookingId:ref.id,uid:user.uid,slotAt:data.slotAt,createdAt:now});
+  batch.set(doc(db,`${base()}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
   batch.set(doc(db,`${base()}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
   batch.set(doc(db,`alerts/${ref.id}`),{clinicId,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
   await batch.commit();

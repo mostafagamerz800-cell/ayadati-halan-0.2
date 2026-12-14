@@ -30,7 +30,7 @@ const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){f
 async function book(f,clinicId,id,uid,at){
   const b=writeBatch(f);
   b.set(doc(f,`clinics/${clinicId}/bookings/${id}`),booking(id,uid,at));
-  b.set(doc(f,`clinics/${clinicId}/slots/${slotId(at)}`),{bookingId:id,uid,slotAt:at,createdAt:1});
+  b.set(doc(f,`clinics/${clinicId}/slots/${slotId(at)}`),{bookingId:id,slotAt:at,createdAt:1});
   b.set(doc(f,`clinics/${clinicId}/bookings/${id}/private/contact`),{phone:'+201012345678',updatedAt:1});
   b.set(doc(f,`alerts/${id}`),{clinicId,bookingId:id,createdAt:1,status:'new',handledAt:null});
   return b.commit();
@@ -59,7 +59,7 @@ try{
     await setDoc(doc(f,'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1});
     await setDoc(doc(f,'clinics/clinic-b/bookings/b1'),booking('b1','pb',future+DAY));
     await setDoc(doc(f,'clinics/clinic-b/bookings/b1/private/contact'),{phone:'+201012345679',updatedAt:1});
-    await setDoc(doc(f,'clinics/clinic-b/slots/'+slotId(future+DAY)),{bookingId:'b1',uid:'pb',slotAt:future+DAY,createdAt:1});
+    await setDoc(doc(f,'clinics/clinic-b/slots/'+slotId(future+DAY)),{bookingId:'b1',slotAt:future+DAY,createdAt:1});
   });
 
   const pa=db('pa'), pb=db('pb'), da=db('da'), ra=db('ra'), admin=db(ADMIN), anon=db(null);
@@ -144,9 +144,32 @@ try{
   await ok('CONTROL a plain membership is accepted',
     assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor'})));
 
-  // ---- 8. OPEN: slot documents are listable by any signed-in account, across clinics ----
-  await ok('OPEN a patient lists another clinic slot documents (uid and bookingId included)',
-    assertSucceeds(getDocs(collection(pa,'clinics/clinic-b/slots'))));
+  // ---- 8. FIXED: a slot document no longer carries the booker's account id ----
+  await ok('FIXED a slot listing exposes no account id',(async()=>{
+    const snap=await getDocs(collection(pa,'clinics/clinic-b/slots'));
+    if(snap.empty)throw Error('no slots to inspect');
+    snap.forEach(d=>{
+      const keys=Object.keys(d.data()).sort().join(',');
+      if(keys!=='bookingId,createdAt,slotAt')throw Error('unexpected slot fields: '+keys);
+    });
+  })());
+  await ok('CONTROL the patient who holds the slot can still release it on cancel',assertSucceeds((async()=>{
+    const at=Date.now()+15000;
+    const b=writeBatch(pb);
+    const cur=await getDoc(doc(pb,'clinics/clinic-a/bookings/a2'));
+    b.set(doc(pb,'clinics/clinic-a/bookings/a2'),{...cur.data(),status:'cancelled',updatedAt:at,lastActor:'pb'});
+    b.set(doc(pb,'clinics/clinic-a/bookings/a2/history/'+at),hist(at,'pb','requested','cancelled',null,'patient'));
+    b.delete(doc(pb,`clinics/clinic-a/slots/${cur.data().slotId}`));
+    return b.commit();
+  })()));
+  await ok('CONTROL another patient cannot release it',assertFails((async()=>{
+    const at=Date.now()+18000;
+    const b=writeBatch(pa);
+    const cur=await getDoc(doc(pa,'clinics/clinic-a/bookings/a2'));
+    b.set(doc(pa,'clinics/clinic-a/bookings/a2'),{...cur.data(),status:'no-show',updatedAt:at,lastActor:'pa'});
+    b.delete(doc(pa,`clinics/clinic-a/slots/${cur.data().slotId}`));
+    return b.commit();
+  })()));
 
   // ---- 9. OPEN: an admin can set any status and any turn ----
   await ok('OPEN an admin sets a booking to confirmed with turn 999',assertSucceeds((async()=>{
