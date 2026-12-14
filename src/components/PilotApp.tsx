@@ -6,6 +6,7 @@ import { PilotNotice } from "./PilotNotice";
 import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
+import { PublicDirectory } from "./PublicDirectory";
 import { AdminPortal } from "./AdminPortal";
 import {
   DoctorPortal,
@@ -159,6 +160,21 @@ export function PilotApp() {
         />
       </>
     );
+  if (route.startsWith("#/directory")) {
+    const directoryId = route.replace("#/directory", "").replace(/^\//, "") || null;
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <PublicDirectory
+          lang={lang}
+          clinicId={directoryId}
+          onOpenClinic={(id) => go(id ? `#/directory/${id}` : "#/directory")}
+          onBackToHome={() => go("#/portals")}
+        />
+      </>
+    );
+  }
   if (route.startsWith("#/clinic/profile"))
     return (
       <>

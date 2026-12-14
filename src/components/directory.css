@@ -1,0 +1,19 @@
+.directory-container{max-width:1040px;margin-inline:auto}
+.directory-controls{display:flex;flex-wrap:wrap;gap:12px;margin-block:20px}
+.directory-controls .directory-filter{flex:1 1 240px}
+.directory-filter{display:flex;align-items:center;gap:8px;background:#fffefa;border:1px solid #dce3d7;border-radius:12px;padding:10px 12px}
+.directory-filter input,.directory-filter select{border:0;background:transparent;font:inherit;color:inherit;width:100%;min-height:28px}
+.directory-filter input:focus,.directory-filter select:focus{outline:none}
+.directory-container .clinic-grid{grid-template-columns:repeat(auto-fit,minmax(280px,340px));justify-content:center}
+.directory-clinic-page{background:#fffefa;border:1px solid #dce3d7;border-radius:18px;padding:24px;margin-top:20px;max-width:600px;margin-inline:auto}
+.directory-clinic-page h1{margin:12px 0 4px;font-size:1.6rem}
+.directory-clinic-specialty{color:#536b60;margin:0 0 18px}
+.directory-facts{display:grid;gap:12px;margin:0 0 20px}
+.directory-facts dt{font-size:.8rem;color:#536b60}
+.directory-facts dd{margin:2px 0 0;font-size:1rem}
+.directory-facts dd .ltr{unicode-bidi:isolate}
+.directory-actions{display:flex;flex-wrap:wrap;gap:12px}
+.directory-note{margin-top:18px;font-size:.85rem;color:#536b60;line-height:1.8}
+.directory-empty{padding:24px;border:1px dashed #dce3d7;border-radius:14px;color:#536b60;line-height:1.9}
+html[data-theme="dark"] .directory-clinic-page,html[data-theme="dark"] .directory-filter{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
+html[data-theme="dark"] .directory-clinic-specialty,html[data-theme="dark"] .directory-note,html[data-theme="dark"] .directory-facts dt{color:#bbcac0}

@@ -70,6 +70,7 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
    button. On the two clinic-profile screens it sits in the flow at the top instead. */
 @media (max-width: 760px) {
   body:has(.clinic-profile) .theme-toggle,
+  body:has(.directory-container) .theme-toggle,
   body:has(.clinic-request) .theme-toggle {
     position: static;
     inset: auto;

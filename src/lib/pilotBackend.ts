@@ -229,7 +229,7 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
   await batch.commit();
  });
 }
-export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string};
+export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string;openFrom:string;openTo:string;slotMinutes:number};
 export async function listDirectory():Promise<DirectoryEntry[]>{
  try{
   const snap=await getDocs(collection(db,'clinicDirectory'));
@@ -237,6 +237,7 @@ export async function listDirectory():Promise<DirectoryEntry[]>{
    id:String(x.id||d.id),name:String(x.name||''),
    specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
    address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
+   openFrom:String(x.openFrom||''),openTo:String(x.openTo||''),slotMinutes:Number(x.slotMinutes||0),
   };});
  }catch{return [];}
 }

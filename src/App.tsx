@@ -64,7 +64,7 @@ import { useAuth } from './context/AuthContext';
 import { AuthScreen } from './components/AuthScreen';
 import { DynamicCursor } from './components/DynamicCursor';
 import { ClinicExperience } from './components/ClinicExperience';
-import { ClinicDirectory } from './components/ClinicDirectory';
+import { PublicDirectory } from './components/PublicDirectory';
 import { cleanDoctorName, doctorDisplayName } from './lib/clinicProfile';
 import { ClinicIllustration } from './components/ClinicIllustration';
 import './components/clinic-polish.css';
@@ -2791,6 +2791,7 @@ export default function App() {
   const [demoBypassAuth, setDemoBypassAuth] = useState(true);
   const [tenants, setTenants] = useState(INITIAL_SAAS_TENANTS);
   const [activeTenantId, setActiveTenantId] = useState(INITIAL_SAAS_TENANTS[0].id);
+  const [directoryClinicId, setDirectoryClinicId] = useState<string | null>(null);
 
   // DEV-COPY ONLY: deep-link + fake-data seeding for local inspection
   // e.g. ?portal=reception&seed=1 — no effect on the real project.
@@ -3108,14 +3109,10 @@ export default function App() {
         />
       )}
       {activePortal === 'patient-directory' && (
-        <ClinicDirectory
+        <PublicDirectory
           lang={uiLang}
-          tenants={tenants}
-          onSelectTenant={(doc: Tenant) => {
-            setActiveTenantId(doc.id);
-            window.location.hash = '/clinic/home';
-            setActivePortal('landing');
-          }}
+          clinicId={directoryClinicId}
+          onOpenClinic={setDirectoryClinicId}
           onBackToHome={() => setActivePortal('landing')}
         />
       )}
