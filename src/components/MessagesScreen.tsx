@@ -1,5 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../lib/firebase";
+import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { addPilotBooking, availableSlots, listDirectory, pilotBookings, type DirectoryEntry, type Slot } from "../lib/pilotBackend";
 import {
   clinicNames,
@@ -38,6 +39,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [notices, setNotices] = useState<Notice[]>([]);
   const [clinics, setClinics] = useState<DirectoryEntry[] | null>(null);
 
   useEffect(() => {
@@ -80,6 +82,13 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
 
   const activeClinic = staff ? clinicId : openClinic;
   const activePatient = staff ? openPatient : myUid;
+
+  useEffect(() => {
+    if (!activeClinic) return;
+    return watchNotices(activeClinic, setNotices);
+  }, [activeClinic]);
+
+  const activeClinicNotice = notices.find((notice) => notice.active) || null;
 
   useEffect(() => {
     if (!activeClinic || !activePatient) {

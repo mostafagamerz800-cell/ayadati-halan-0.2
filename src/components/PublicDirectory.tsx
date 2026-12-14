@@ -12,6 +12,7 @@ import {
   type DirectoryEntry,
   type Slot,
 } from "../lib/pilotBackend";
+import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
@@ -57,8 +58,17 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [bookingBusy, setBookingBusy] = useState(false);
   const [bookingError, setBookingError] = useState("");
   const [booked, setBooked] = useState<{ day: string; time: string } | null>(null);
+  const [notices, setNotices] = useState<Notice[]>([]);
 
   useEffect(() => onAuthStateChanged(auth, (user) => setUid(user ? user.uid : null)), []);
+
+  // What the clinic announced, straight from its own notices. Nothing else is shown here.
+  useEffect(() => {
+    if (!open) return;
+    return watchNotices(open.id, setNotices);
+  }, [open?.id]);
+
+  const activeNotices = notices.filter((notice) => notice.active);
 
   const loadSlots = useCallback(
     (clinic: string, date: string) => {
@@ -155,6 +165,17 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 <Stethoscope />
               </span>
               <h1>{open.name}</h1>
+              {activeNotices.length > 0 && (
+                <div className="directory-notices">
+                  {activeNotices.slice(0, 3).map((notice) => (
+                    <p key={notice.id} className="directory-notice">
+                      <span className="notice-kind">{noticeKindLabel(notice.kind, ar)}</span>
+                      <strong>{notice.title}</strong>
+                      {notice.body && <span> {notice.body}</span>}
+                    </p>
+                  ))}
+                </div>
+              )}
               <p className="directory-clinic-specialty">
                 {specialtyLabel(open.specialtyId, open.specialtyCustom, lang) || (ar ? "تخصص غير مذكور" : "Specialty not given")}
               </p>

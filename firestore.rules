@@ -239,10 +239,11 @@ service cloud.firestore {
           && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid
           && get(clinicPath(c)).data.status == 'active'))
         && request.resource.data.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'address',
-                                                 'mapsUrl', 'phone', 'updatedAt',
+                                                 'mapsUrl', 'updatedAt',
                                                  'slotMinutes', 'openFrom', 'openTo'])
         && request.resource.data.id == c
-        && validPhone(request.resource.data.phone)
+        // The clinic's mobile is not part of the public card any more: patients never see it,
+        // and the number stays on clinics/{c}, which only the clinic and the admin can read.
         // Every field on a public card is a string of known length. An empty name or an
         // object smuggled into the address used to pass.
         && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
@@ -390,6 +391,17 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- clinic notices: what the clinic wants its patients to see ----------
+    // Public to read (they are announcements: closed tomorrow, a new price, a holiday) and
+    // writable only by that clinic's own staff. The id is generated, the clinic is in the path.
+    match /clinicDirectory/{c}/notices/{id} {
+      allow get, list: if true;
+      allow create, update: if signed()
+        && staff(c)
+        && validNotice(request.resource.data, c);
+      allow delete: if signed() && staff(c);
+    }
+
     // ---------- the clinic's record of a patient's contact ----------
     // Written by the patient with their first booking, read by reception and the patient.
     // The doctor's screen never reads it, which is what lets staff book without the number
@@ -417,6 +429,19 @@ service cloud.firestore {
     }
     function threadPath(c, t) {
       return /databases/$(database)/documents/clinics/$(c)/threads/$(t);
+    }
+    function validNotice(d, c) {
+      return d.keys().hasOnly(['id', 'clinicId', 'kind', 'title', 'body', 'active',
+                               'createdAt', 'updatedAt', 'createdBy'])
+        && d.keys().hasAll(['id', 'clinicId', 'kind', 'title', 'body', 'active',
+                            'createdAt', 'updatedAt', 'createdBy'])
+        && d.clinicId == c
+        && d.kind in ['closure', 'price', 'holiday', 'general']
+        && d.title is string && d.title.size() > 0 && d.title.size() <= 120
+        && d.body is string && d.body.size() <= 600
+        && d.active is bool
+        && d.createdAt is int && d.updatedAt is int
+        && d.createdBy is string && d.createdBy.size() <= 128;
     }
     function validThread(d, c, t) {
       return d.keys().hasOnly(['patientUid', 'clinicId', 'patientName', 'status',

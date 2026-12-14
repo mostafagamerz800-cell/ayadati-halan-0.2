@@ -9,6 +9,7 @@ import { ClinicProfileScreen } from "./ClinicProfileScreen";
 import { pilotClinicId } from "../lib/pilotBackend";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
+import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
   DoctorPortal,
@@ -111,6 +112,7 @@ export function PilotApp() {
       {currentUser && !showingAuthForm && (
         <div className="pilot-messages-bar" dir="rtl">
           <a href="#/messages">الرسائل</a>
+          {(pilotRole() === "doctor" || pilotRole() === "receptionist") && <a href="#/notices">الإعلانات</a>}
         </div>
       )}
       {error && (!showingAuthForm || loading) && (
@@ -179,6 +181,41 @@ export function PilotApp() {
           onOpenClinic={(id) => go(id ? `#/directory/${id}` : "#/directory")}
           onBackToHome={() => go("#/portals")}
         />
+      </>
+    );
+  }
+  if (route.startsWith("#/notices")) {
+    if (!currentUser)
+      return (
+        <>
+          <ThemeToggle />
+          {chrome}
+          <main className="portal-session-status" dir="rtl">
+            <p>الإعلانات محتاجة حساب العيادة.</p>
+            <button className="clinic-button primary" onClick={() => go("#/portals")}>
+              روح للبوابة
+            </button>
+          </main>
+        </>
+      );
+    if (!["doctor", "receptionist"].includes(pilotRole()))
+      return (
+        <>
+          <ThemeToggle />
+          {chrome}
+          <main className="portal-session-status" dir="rtl">
+            <p>الإعلانات بتاعت العيادة، ومتاحة لحساب الدكتور أو الاستقبال بس.</p>
+            <button className="clinic-button primary" onClick={() => go("#/portals")}>
+              رجوع
+            </button>
+          </main>
+        </>
+      );
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <NoticesScreen clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
       </>
     );
   }
