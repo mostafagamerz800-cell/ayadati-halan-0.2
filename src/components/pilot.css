@@ -65,3 +65,17 @@ body:has(.polish-auth) .theme-toggle+aside[role]{padding-inline-end:76px}
 .clinic-profile-facts h2 { font-size: 1rem; margin: 0 0 8px; }
 .clinic-profile-facts pre { direction: rtl; white-space: pre-wrap; background: rgba(0,0,0,0.03); padding: 12px; border-radius: 8px; font-size: 0.85rem; line-height: 1.8; }
 .auth-hint { color: #6b7280; font-size: 0.8rem; margin: -4px 0 12px; }
+
+/* On a phone the fixed theme button lands inside the form column and covers the save
+   button. On the two clinic-profile screens it sits in the flow at the top instead. */
+@media (max-width: 760px) {
+  body:has(.clinic-profile) .theme-toggle,
+  body:has(.clinic-request) .theme-toggle {
+    position: static;
+    inset: auto;
+    margin: 10px 12px 0;
+    width: 40px;
+    height: 40px;
+    box-shadow: none;
+  }
+}
