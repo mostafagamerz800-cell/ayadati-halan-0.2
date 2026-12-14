@@ -18,9 +18,9 @@ await env.withSecurityRulesDisabled(async (c) => {
     address, mapsUrl: maps, specialtyId, specialtyCustom: custom,
   });
   await setDoc(doc(f, "clinics/clinic-nile"), clinic("clinic-nile", "عيادة النيل", "internal-medicine", "", "١٢ شارع التحرير، الدقي، الجيزة", "https://maps.app.goo.gl/nile1", "09:00", "17:00", 20));
-  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1", phone: "+201000000001", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
+  await setDoc(doc(f, "clinicDirectory/clinic-nile"), { id: "clinic-nile", name: "عيادة النيل", specialtyId: "internal-medicine", specialtyCustom: "", address: "١٢ شارع التحرير، الدقي، الجيزة", mapsUrl: "https://maps.app.goo.gl/nile1", openFrom: "09:00", openTo: "17:00", slotMinutes: 20, updatedAt: 1 });
   await setDoc(doc(f, "clinics/clinic-sport"), clinic("clinic-sport", "عيادة الحركة", "other", "طب رياضي", "٥ شارع ٩، المعادي، القاهرة", "https://maps.app.goo.gl/sport2", "16:00", "21:00", 30));
-  await setDoc(doc(f, "clinicDirectory/clinic-sport"), { id: "clinic-sport", name: "عيادة الحركة", specialtyId: "other", specialtyCustom: "طب رياضي", address: "٥ شارع ٩، المعادي، القاهرة", mapsUrl: "https://maps.app.goo.gl/sport2", phone: "+201000000002", openFrom: "16:00", openTo: "21:00", slotMinutes: 30, updatedAt: 1 });
+  await setDoc(doc(f, "clinicDirectory/clinic-sport"), { id: "clinic-sport", name: "عيادة الحركة", specialtyId: "other", specialtyCustom: "طب رياضي", address: "٥ شارع ٩، المعادي، القاهرة", mapsUrl: "https://maps.app.goo.gl/sport2", openFrom: "16:00", openTo: "21:00", slotMinutes: 30, updatedAt: 1 });
   await setDoc(doc(f, "clinics/clinic-off"), clinic("clinic-off", "عيادة مقفولة", "cardiology", "", "الجيزة", "", "10:00", "14:00", 15, "suspended"));
 });
 mkdirSync("/downloads/ayadati-directory", { recursive: true });
@@ -65,7 +65,9 @@ try {
     const title = await page.locator(".directory-clinic-page h1").innerText();
     const facts = await page.locator(".directory-facts dd").allInnerTexts();
     const mapHref = await page.locator(".directory-actions a").first().getAttribute("href");
-    console.log(`CLINIC-${width}: title=${title} facts=${JSON.stringify(facts)} map=${mapHref}`);
+    const pageText = await page.locator("body").innerText();
+    const leaks = ["+201000000001", "tel:"].filter((needle) => pageText.includes(needle));
+    console.log(`CLINIC-${width}: title=${title} facts=${JSON.stringify(facts)} map=${mapHref} phoneLeak=${JSON.stringify(leaks)}`);
     await page.evaluate(() => document.fonts.ready);
     await page.screenshot({ path: `/downloads/ayadati-directory/clinic-${width}.png`, fullPage: true });
     await ctx.close();

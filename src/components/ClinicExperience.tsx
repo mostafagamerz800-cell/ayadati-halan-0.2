@@ -16,7 +16,6 @@ import {
   MapPin,
   Menu,
   MessageCircle,
-  Phone,
   ShieldCheck,
   SlidersHorizontal,
   Stethoscope,
@@ -95,10 +94,6 @@ export function ClinicExperience({
   const reviews = config.verified
     ? config.reviews.filter((review) => review.consent)
     : [];
-  const phone = branches.find((branch) =>
-    /^\+?\d[\d\s-]{6,}$/.test(branch.phone || ""),
-  )?.phone;
-  const hasContact = !!(phone || (config.verified && config.whatsappNumber));
   useEffect(() => {
     const handleHash = () => {
       setRoute(parseRoute());
@@ -182,30 +177,6 @@ export function ClinicExperience({
       {subtitle && <p>{subtitle}</p>}
     </div>
   );
-  const ContactButtons = () => (
-    <>
-      {phone && (
-        <a
-          className="clinic-button secondary"
-          href={`tel:${phone.replace(/\s/g, "")}`}
-        >
-          <Phone size={18} />
-          {translate(lang, "text_c3c4b55f82")}
-        </a>
-      )}
-      {config.verified && config.whatsappNumber && (
-        <a
-          className="clinic-button whatsapp"
-          target="_blank"
-          rel="noreferrer"
-          href={`https://wa.me/${config.whatsappNumber.replace(/\D/g, "")}`}
-        >
-          <MessageCircle size={18} />
-          {translate(lang, "text_fcb966ac8f")}
-        </a>
-      )}
-    </>
-  );
   const Branches = () =>
     branches.length ? (
       <div className="clinic-grid branch-grid">
@@ -244,14 +215,6 @@ export function ClinicExperience({
                   className="clinic-button secondary"
                 >
                   {translate(lang, "text_3a525fd2d4")}
-                </a>
-              )}
-              {branch.phone && (
-                <a
-                  href={`tel:${branch.phone}`}
-                  className="clinic-button secondary"
-                >
-                  {translate(lang, "text_c65b4f6f9c")}
                 </a>
               )}
               <button className="clinic-button primary" onClick={book}>
@@ -963,18 +926,9 @@ export function ClinicExperience({
               <section className="clinic-section">
                 <div className="clinic-container prose-card">
                   <MessageCircle size={32} />
-                  <h2>
-                    {hasContact
-                      ? translate(lang, "text_37cdd99867")
-                      : translate(lang, "text_8774daa4ad")}
-                  </h2>
-                  <p>
-                    {hasContact
-                      ? translate(lang, "text_b07c621e5e")
-                      : translate(lang, "text_c03f52bd56")}
-                  </p>
+                  <h2>{translate(lang, "text_8774daa4ad")}</h2>
+                  <p>{translate(lang, "text_c03f52bd56")}</p>
                   <div className="card-actions">
-                    <ContactButtons />
                     <button className="clinic-button primary" onClick={book}>
                       {translate(lang, "text_989f916151")}
                     </button>
@@ -1185,11 +1139,6 @@ export function ClinicExperience({
           </div>
         )}
       </div>
-      {hasContact && route !== "book" && (
-        <div className="clinic-floating-contact">
-          <ContactButtons />
-        </div>
-      )}
       {route !== "book" && !modal && !(route === "home" && heroBookingInView) && (
         <div className="mobile-book-bar">
           <button className="clinic-button primary" onClick={book}>

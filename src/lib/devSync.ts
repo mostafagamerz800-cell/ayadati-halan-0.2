@@ -42,6 +42,7 @@ export const MVP_STORE_KEY = 'ayadati_mvp_bookings_v1';
 const MVP_LAST_KEY = 'ayadati_mvp_last_booking_v1';
 const MVP_CHANNEL = 'ayadati_mvp_sync_v1';
 
+const DEMO_QUEUE_DAYS = 30, DEMO_QUEUE_LIMIT = 300;
 let bc: BroadcastChannel | null = null;
 function channel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
@@ -126,7 +127,11 @@ async function initFs(): Promise<void> {
       fsAuthUid = auth.currentUser?.uid ?? null;
       fsApi = fs;
       (window as any).__mvpAuthUid = fsAuthUid;
-      fs.onSnapshot(fs.collection(fsDb, FS_COL), (snap) => {
+      // Bounded window, same as the pilot backend: the newest DEMO_QUEUE_LIMIT bookings
+      // from the last DEMO_QUEUE_DAYS days instead of the whole collection.
+      fs.onSnapshot(fs.query(fs.collection(fsDb, FS_COL),
+        fs.where('createdAt','>=',Date.now()-DEMO_QUEUE_DAYS*86400000),
+        fs.orderBy('createdAt','desc'), fs.limit(DEMO_QUEUE_LIMIT)), (snap) => {
         fsCache = snap.docs.map((d) => d.data() as MvpBooking);
         const first = !fsReady;
         fsReady = true;
@@ -168,7 +173,9 @@ async function initFs(): Promise<void> {
 // cache never drifts from the rules-enforced truth.
 async function fsRefreshCache() {
   if (fsListDenied) return; // patient path: nothing staff-shaped to refresh
-  const snap = await fsApi.getDocs(fsApi.collection(fsDb, FS_COL));
+  const snap = await fsApi.getDocs(fsApi.query(fsApi.collection(fsDb, FS_COL),
+    fsApi.where('createdAt','>=',Date.now()-DEMO_QUEUE_DAYS*86400000),
+    fsApi.orderBy('createdAt','desc'), fsApi.limit(DEMO_QUEUE_LIMIT)));
   fsCache = snap.docs.map((d: any) => d.data() as MvpBooking);
   localListeners.forEach((fn) => fn());
 }

@@ -1,6 +1,6 @@
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
@@ -28,6 +28,7 @@ async function resolveClinic(uid: string): Promise<string> {
   if (validId(requested)) return requested;
   return DEFAULT_CLINIC;
 }
+const QUEUE_DAYS=30, QUEUE_LIMIT=300;
 let cache:MvpBooking[]=[], role='patient', stop=()=>{}, error='', generation=0, ready=false, pendingWrites=false;
 const listeners=new Set<()=>void>();
 const emit=()=>listeners.forEach(f=>f());
@@ -61,7 +62,12 @@ if(PILOT) onAuthStateChanged(auth,async user=>{
   const uid=user.uid; clinicId=await resolveClinic(uid); const nextRole=await loadPilotRole(uid);
   if(current!==generation||auth.currentUser?.uid!==uid)return;
   role=nextRole;
-  const source=role==='patient'?query(bookings(),where('createdBy','==',uid)):bookings();
+  const source=role==='patient'
+   ? query(bookings(),where('createdBy','==',uid))
+   // Staff read a bounded window: the newest QUEUE_LIMIT bookings from the last
+   // QUEUE_DAYS days. Watching the whole collection grows without limit and costs a
+   // read for every booking a clinic has ever taken.
+   : query(bookings(),where('createdAt','>=',Date.now()-QUEUE_DAYS*86400000),orderBy('createdAt','desc'),limit(QUEUE_LIMIT));
   stop=onSnapshot(source,{includeMetadataChanges:true},s=>{if(current!==generation||auth.currentUser?.uid!==uid)return;cache=s.docs.map(x=>x.data() as MvpBooking);ready=true;pendingWrites=s.metadata.hasPendingWrites;emit();},()=>{if(current!==generation)return;cache=[];ready=false;pendingWrites=false;error='تعذر تحميل الحجوزات. البيانات مش متاحة من الجهاز ده حاليًا.';emit();});
   emit();
  } catch {if(current!==generation)return;error='تعذر التحقق من صلاحية الحساب. مش هنعرض بيانات عيادة.';emit();}
@@ -225,18 +231,19 @@ export async function approveClinic(clinic:PendingClinic,specialtyId='other',spe
   batch.set(doc(db,`clinics/${clinic.id}`),{id:clinic.id,name:clinic.name,doctorName:cleanDoctorName(clinic.doctorName),phone,status:'active',ownerUid:clinic.ownerUid,createdAt:clinic.createdAt||now,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00',address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom});
   batch.set(doc(db,`clinics/${clinic.id}/members/${clinic.ownerUid}`),{role:'doctor'});
   batch.set(doc(db,`users/${clinic.ownerUid}`),{clinicId:clinic.id,role:'doctor',updatedAt:now});
-  batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,phone,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
+  // The directory document is world-readable, so the clinic mobile stays out of it.
+ batch.set(doc(db,`clinicDirectory/${clinic.id}`),{id:clinic.id,name:clinic.name,address:address.trim().slice(0,ADDRESS_MAX),mapsUrl:maps,specialtyId,specialtyCustom:custom,updatedAt:now,slotMinutes:20,openFrom:'09:00',openTo:'17:00'});
   await batch.commit();
  });
 }
-export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;phone:string;openFrom:string;openTo:string;slotMinutes:number};
+export type DirectoryEntry={id:string;name:string;specialtyId:string;specialtyCustom:string;address:string;mapsUrl:string;openFrom:string;openTo:string;slotMinutes:number};
 export async function listDirectory():Promise<DirectoryEntry[]>{
  try{
   const snap=await getDocs(collection(db,'clinicDirectory'));
   return snap.docs.map(d=>{const x=d.data();return{
    id:String(x.id||d.id),name:String(x.name||''),
    specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),
-   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),phone:String(x.phone||''),
+   address:String(x.address||''),mapsUrl:String(x.mapsUrl||''),
    openFrom:String(x.openFrom||''),openTo:String(x.openTo||''),slotMinutes:Number(x.slotMinutes||0),
   };});
  }catch{return [];}
@@ -325,7 +332,7 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   });
   if(user.emailVerified && String(c.status||'')==='active'){
    batch.set(doc(db,`clinicDirectory/${input.id}`),{
-    id:input.id,name,phone,address,mapsUrl:maps,
+    id:input.id,name,address,mapsUrl:maps,
     specialtyId:input.specialtyId,specialtyCustom,
     slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
     updatedAt:now,

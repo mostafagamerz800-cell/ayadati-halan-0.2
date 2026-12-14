@@ -92,8 +92,6 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
                 </div>
                 <div>
-                  <dt>{ar ? "الموبايل" : "Mobile"}</dt>
-                  <dd><span className="ltr" dir="ltr">{open.phone || "—"}</span></dd>
                 </div>
               </dl>
               <div className="directory-actions">
@@ -103,17 +101,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                     {ar ? "الموقع على الخريطة" : "Open in Maps"}
                   </a>
                 )}
-                {open.phone && (
-                  <a className="clinic-button secondary" href={`tel:${open.phone}`}>
-                    <Phone size={18} />
-                    {ar ? "اتصل بالعيادة" : "Call the clinic"}
-                  </a>
-                )}
               </div>
               <p className="directory-note">
                 {ar
-                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. للعيادة دي، كلمها على الرقم اللي فوق."
-                  : "Online booking still runs on the pilot clinic only. For this clinic, call the number above."}
+                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. حجز العيادة دي أونلاين لسه مش متاح."
+                  : "Online booking still runs on the pilot clinic only. Online booking at this clinic is not open yet."}
               </p>
             </article>
           </div>
