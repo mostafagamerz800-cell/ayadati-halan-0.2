@@ -7,6 +7,8 @@ import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { FeedbackScreen } from "./FeedbackScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
+import { doc, getDoc } from "firebase/firestore";
+import { db } from "../lib/firebase";
 import { ensureOwnerDoctor, listClinicDoctors, pilotClinicId, pilotClinicMissing, pilotClinicName, pilotSeesAllDoctors, watchMyBookingsAcrossClinics, type ClinicDoctor } from "../lib/pilotBackend";
 import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
@@ -45,7 +47,7 @@ import "./pilot.css";
 
 export function PilotApp() {
   const { currentUser, firebaseUser, loading, logout, error } = useAuth();
-  const [, refresh] = useState(0);
+  const [pilotTick, refresh] = useState(0);
   const [busy, setBusy] = useState(false);
   const [route, setRoute] = useState(() => window.location.hash);
   const [lang, setLang] = useState<"ar" | "en">("ar");
@@ -53,6 +55,7 @@ export function PilotApp() {
   const [isAdmin, setIsAdmin] = useState(false);
   const [doctors, setDoctors] = useState<ClinicDoctor[]>([]);
   const [queueDoctor, setQueueDoctor] = useState("");
+  const [seesAllDoctors, setSeesAllDoctors] = useState(false);
   useEffect(() => {
     let alive = true;
     if (!firebaseUser) {
@@ -73,13 +76,40 @@ export function PilotApp() {
       /* not the owner, or rules refused: nothing to build */
     });
   }, [firebaseUser?.uid]);
-  // The doctor list for the queue filter (owner and reception only, decided at render).
+  // Who may see every doctor's queue, and the doctor list behind the filter. This is React
+  // state, not a module flag, so the control appears as soon as the answer is known.
   useEffect(() => {
-    if (!firebaseUser) return;
-    void listClinicDoctors()
-      .then(setDoctors)
-      .catch(() => setDoctors([]));
-  }, [firebaseUser?.uid]);
+    if (!firebaseUser) {
+      setSeesAllDoctors(false);
+      setDoctors([]);
+      return;
+    }
+    let alive = true;
+    void (async () => {
+      try {
+        // The clinic id resolves after sign-in, so this read runs again on every pilot tick
+        // until it lands; returning early here would leave the filter missing for good.
+        const clinic = pilotClinicId();
+        if (!clinic) return;
+        const snap = await getDoc(doc(db, `clinics/${clinic}`));
+        const ownerUid = snap.exists() ? String(snap.data().ownerUid || "") : "";
+        const rows = await listClinicDoctors(clinic);
+        if (!alive) return;
+        setDoctors(rows);
+        setSeesAllDoctors(pilotRole() === "receptionist" || (!!ownerUid && ownerUid === firebaseUser.uid));
+      } catch (err) {
+        // Log the exact refusal instead of swallowing it, so a failed doctor read is visible.
+        console.warn("doctor queue filter unavailable:", err instanceof Error ? err.message : String(err));
+        if (alive) {
+          setDoctors([]);
+          setSeesAllDoctors(false);
+        }
+      }
+    })();
+    return () => {
+      alive = false;
+    };
+  }, [firebaseUser?.uid, pilotTick]);
   // A patient's own bookings from every clinic they have booked at, merged with the clinic
   // this session resolved. The rules return only bookings this account created.
   const [crossClinicRows, setCrossClinicRows] = useState<MvpBooking[]>([]);
@@ -433,7 +463,7 @@ export function PilotApp() {
     );
   // Owner and reception see every doctor's queue, so they get a filter; a doctor sees their own.
   const staffView = role !== "patient";
-  const canFilterDoctors = staffView && pilotSeesAllDoctors();
+  const canFilterDoctors = staffView && seesAllDoctors;
   const rows = (() => {
     const base = pilotBookings();
     if (canFilterDoctors && queueDoctor) {

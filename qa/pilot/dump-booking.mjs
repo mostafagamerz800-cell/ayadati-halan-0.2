@@ -1,0 +1,28 @@
+import { chromium } from "playwright";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const c = await b.newContext({ viewport: { width: 390, height: 844 }, locale: "ar-EG", timezoneId: "Africa/Cairo", isMobile: true, hasTouch: true });
+const p = await c.newPage();
+// build a walk clinic quickly: owner signup + clinic, verify, save, then look at the patient form
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const stamp = Date.now().toString().slice(-6);
+await p.goto(BASE + "#/portals", { waitUntil: "load" });
+await p.waitForTimeout(3000);
+await p.getByRole("button", { name: "دخول بوابة الدكتور", exact: true }).click();
+await p.waitForTimeout(2000);
+await p.locator(".auth-mode button", { hasText: "حساب جديد" }).first().click();
+await p.waitForTimeout(1500);
+await p.locator("#auth-name").fill("سامي عبد الله");
+await p.locator("#auth-email").fill(`dump-${stamp}@example.invalid`);
+await p.locator("#auth-password").fill("WalkPass123456");
+await p.locator(".auth-submit").click();
+await p.waitForTimeout(5000);
+await p.locator("#clinic-name").fill("عيادة دوم");
+await p.locator("#clinic-doctor").fill("سامي عبد الله");
+await p.locator("#clinic-specialty").selectOption({ index: 1 });
+await p.locator("#clinic-address").fill("شارع التحرير");
+await p.locator("#clinic-maps").fill("https://maps.app.goo.gl/example");
+await p.locator("#clinic-phone").fill("01012345678");
+await p.locator(".auth-submit").click();
+await p.waitForTimeout(7000);
+console.log("EMAIL", `dump-${stamp}@example.invalid`);
+await b.close();

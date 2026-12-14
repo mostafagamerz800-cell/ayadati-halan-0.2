@@ -55,7 +55,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [specialty, setSpecialty] = useState("all");
   const ar = lang === "ar";
   const Arrow = ar ? ArrowLeft : ArrowRight;
-  const open = entries?.find((entry) => entry.id === clinicId) || null;
+  // Cards are doctors now, so the page opens by the clinic the card belongs to.
+  const open =
+    entries?.find((entry) => (entry as unknown as { clinicId?: string }).clinicId === clinicId) ||
+    entries?.find((entry) => entry.id === clinicId) ||
+    null;
 
   // ---- booking at this clinic ----
   const today = new Date();
@@ -170,7 +174,10 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       .then((rows) =>
         setEntries(
           rows.map((row) => ({
-            id: row.id,
+            // The card is a doctor, but everything behind the page (doctors list, booking,
+            // slot lookup) is keyed by the clinic, so the row's id is the clinic id.
+            id: row.clinicId,
+            cardId: row.id,
             clinicId: row.clinicId,
             name: row.doctorName,
             clinicName: row.clinicName,
@@ -437,7 +444,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
           )}
           <div className="clinic-grid services-grid">
             {visible.map((entry) => (
-              <article className="clinic-card" key={entry.id}>
+              <article className="clinic-card" key={(entry as unknown as { cardId?: string }).cardId || entry.id}>
                 <span className="icon-tile" style={{ marginBlockStart: 4 }}>
                   <Stethoscope />
                 </span>

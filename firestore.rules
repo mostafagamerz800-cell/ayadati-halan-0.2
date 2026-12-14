@@ -72,6 +72,10 @@ service cloud.firestore {
     function slotPath(c, s) {
       return /databases/$(database)/documents/clinics/$(c)/slots/$(s);
     }
+    // The lock a booking takes is keyed by doctor, the same id the slots rule enforces below.
+    function slotPathFor(c, d) {
+      return /databases/$(database)/documents/clinics/$(c)/slots/$(d.doctorId + '__' + d.slotId);
+    }
     function counter(c) {
       return /databases/$(database)/documents/clinics/$(c)/meta/turnCounter;
     }
@@ -306,8 +310,10 @@ service cloud.firestore {
         && request.resource.data.status == 'requested'
         && request.resource.data.turn == null
         && request.resource.data.slotAt > request.time.toMillis()
-        && getAfter(slotPath(c, request.resource.data.slotId)).data.bookingId == id
-        && getAfter(slotPath(c, request.resource.data.slotId)).data.slotAt == request.resource.data.slotAt
+        // A new booking always names its doctor, and the lock it holds is that doctor's slot.
+        && 'doctorId' in request.resource.data
+        && getAfter(slotPathFor(c, request.resource.data)).data.bookingId == id
+        && getAfter(slotPathFor(c, request.resource.data)).data.slotAt == request.resource.data.slotAt
         && (validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone)
             || exists(patientCardPath(c, request.resource.data.createdBy)));
 
