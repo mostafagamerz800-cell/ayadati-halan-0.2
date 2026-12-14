@@ -1,59 +1,63 @@
 # Audit fixes: what is done, half done, and not started
 
 Branch `audit-fixes`. Nothing here is pushed, deployed or live. Rules are tested against the
-Firestore emulator; the app flow is tested end to end in a browser against the emulator.
+Firestore emulator; the screens are walked in a headless browser against the emulator.
 
-Tests: `qa/pilot/test-rules-v3.mjs` (50 assertions) and `qa/pilot/test-audit-flow.mjs`
-(22 checks: real slot booking, contact privacy, attribution, patient cancel, admin approval).
+Tests today: `qa/pilot/test-rules-v3.mjs` (94 assertions), `qa/pilot/probe-rules-gaps.mjs`
+(35 assertions, the invariants the rules must not break), `qa/pilot/test-audit-flow.mjs`
+(30 browser checks). The browser flow has **not** been re-run since the rules changes of
+14 Dec 2026; the rules and probe suites and `tsc --noEmit` have.
 
 ## Blocking real patient data
 
 | # | Item | Status | Where |
 |---|------|--------|-------|
-| 1 | Two accounts can read every clinic | Done in rules. No blanket admin read; admin is a document and every admin read is granted per collection; the alerts account only sees a PII-free queue. | `firestore.rules` |
-| 2 | Nobody can tell who changed a booking | Done. `lastActor` is forced to the caller and every change appends an append-only history entry in the same write. | `firestore.rules`, `pilotBackend.ts` |
+| 1 | Two accounts can read every clinic | **Mitigated, not closed.** No blanket admin read, and admin is a document rather than a hardcoded uid. But an admin can still read bookings, and patient phone numbers, in any clinic. That is a decision for him, not a rule tweak. | `firestore.rules` |
+| 2 | Nobody can tell who changed a booking | Done. `lastActor` is the caller, every change appends an append-only history entry in the same write, and the entry's `from` and role are now checked against the booking and the membership instead of being taken from the payload. | `firestore.rules` |
 | 3 | Nothing can be deleted, archived or exported | Not started. Needs a Cloud Function plus Blaze. | parked |
 | 4 | No backups, no staging, no alerting | Not started. Money and console work. | parked |
-| 5 | Nothing stops a scripted client | Not started. App Check with reCAPTCHA v3 is free but has to be enabled in the console and the key wired into the build; that is his action plus a code change. | parked |
-| 6 | Patient details plain text and clinic-wide | Done for phone numbers: they moved to `bookings/{id}/private/contact`, readable by reception and the patient, never listable, never by the doctor. The name stays on the booking because the queue shows it. | `firestore.rules`, `SecurePortals.tsx` |
-| 7 | A real phone number cannot book | Done. Real Egyptian mobiles are accepted and normalised to +201xxxxxxxxx; the synthetic pattern is gone. | rules + `pilotBackend.ts` |
+| 5 | Nothing stops a scripted client | Not started. App Check with reCAPTCHA v3 is free but has to be enabled in the console and wired into the build. | parked |
+| 6 | Patient details plain text and clinic-wide | Done for phone numbers: `bookings/{id}/private/contact`, reception and the patient only, never listable, never the doctor. A mistyped number can now be corrected by the patient or reception. The name stays on the booking because the queue shows it. | `firestore.rules`, `SecurePortals.tsx` |
+| 7 | A real phone number cannot book | Done. Real Egyptian mobiles, normalised to +201xxxxxxxxx, checked in the app and in the rules. | rules + `pilotBackend.ts` |
 
 ## Before publishing to real clinics
 
 | # | Item | Status |
 |---|------|--------|
 | 8 | One clinic is hardcoded | Half done. The clinic resolves per account and per `?clinic=` link; the patient-facing copy and the default pilot clinic remain. |
-| 9 | Clinic content lives in code | Half done. A `clinics/{c}/content` collection with public read and owner write exists in the rules; there is no editor UI yet and the legacy page still reads `clinic.config.ts`. |
-| 10 | A patient cannot find a clinic | Half done. `clinicDirectory` is public, written by the admin approval, and `listDirectory()` reads it; there is no directory screen yet. |
-| 11 | Nothing is ever sent to anyone | Not started, and it is the one that costs money. The PII-free `alerts` queue is in place so the worker has something to read. |
-| 12 | No password reset and no verified email | Done. Reset link on the sign-in screen, verification mail on signup. |
-| 13 | A patient cannot cancel | Done, with the slot released and the change attributed. |
-| 14 | There is no appointment time | Done. Slot documents, a picker in the booking form, and a batch write that makes a double booking impossible. |
-| 15 | Admin work is console work | Done. `#/admin` lists pending clinics and approves one: clinic active, owner becomes doctor, pointer written, directory entry published. |
+| 9 | Clinic content lives in code | Half done. `clinics/{c}/content` exists in the rules with public read and owner write; the owner now has a profile screen (`#/clinic/profile`) for name, doctor, specialty, address, map link, mobile and hours, but the public page still reads `clinic.config.ts`. |
+| 10 | A patient cannot find a clinic | Half done. `clinicDirectory` is public, carries the address, map link and specialty, and `listDirectory()` reads it; the directory screen still renders the demo tenants, so real clinics are not listed there yet. |
+| 11 | Nothing is ever sent to anyone | Not started, and it is the one that costs money. The PII-free `alerts` queue is in place. |
+| 12 | No password reset and no verified email | Done. |
+| 13 | A patient cannot cancel | Done, with the slot released in the same write and the change attributed. |
+| 14 | There is no appointment time | Done. Slot documents, a picker, and a batch write that makes a double booking impossible: a slot can only be released when its booking ends in the same write, and a slot document carries no account id. |
+| 15 | Admin work is console work | Done for the legacy path. `#/admin` lists pending clinics and approves one. New clinics do not need it: a doctor signs up and works immediately, and the public listing only needs a confirmed email. |
+| 16 | A doctor has to type their title | Done. The name is stored without د / Dr / Doctor and the prefix is added only when it is shown, in every screen, the WhatsApp templates and the fact sheet. The rules refuse a stored title. |
+| 17 | A suspended clinic stays visible | Done. A clinic that is not active cannot keep a directory entry; the app deletes the listing in the same write. |
 
 ## Devices and what signup loses
 
 | # | Item | Status |
 |---|------|--------|
-| 16 | What a visitor records before signup is thrown away | Done on one device: the draft is saved locally and restored after the sign-in round trip. It still does not follow the person to another device. |
-| 17 | Device-local data that looks like account data | Not started. Billing numbers, reminder templates and the demo queue are still in localStorage. |
-| 18 | Two devices on one clinic is safe, but expensive | Not started. The subscription still watches the whole clinic collection. |
-| 19 | Phone layouts are untested for the staff portals | Not done. Only the patient flow was exercised, at desktop width. |
+| 18 | What a visitor records before signup is thrown away | Done on one device; it does not follow the person to another device. |
+| 19 | Device-local data that looks like account data | Not started. Billing numbers, reminder templates and the demo queue are still in localStorage. |
+| 20 | Two devices on one clinic is safe, but expensive | Not started. The subscription still watches the whole clinic collection. |
+| 21 | Phone layouts are untested for the staff portals | Partly done. The clinic profile screen and the signup form are checked at 390 and 1280; the staff portals are still desktop-only. |
 
 ## Before 100,000 users
 
 | # | Item | Status |
 |---|------|--------|
-| 20 | Reads grow with history | Not started. |
-| 21 | The rules do the queue work | Unchanged, and the new attribution adds a couple of document reads per write. Worth measuring before scaling. |
-| 22 | One counter document per clinic | Not started. |
-| 23 | No indexes, no CI, no observability | Half done: `firestore.indexes.json` and a CI workflow that typechecks and runs the rules tests. No monitoring or error reporting. |
-| 24 | Legacy weight and a second project | Not started. |
+| 22 | Reads grow with history | Not started. |
+| 23 | The rules do the queue work | Unchanged, and attribution adds a few document reads per write. Rule `get()` calls are billed as reads, so this needs measuring before clinics are onboarded. |
+| 24 | One counter document per clinic | Not started. |
+| 25 | No indexes, no CI, no observability | Half done: `firestore.indexes.json` and a CI workflow that typechecks and runs the rules tests. No monitoring or error reporting. |
+| 26 | Legacy weight and a second project | Not started. |
 
 ## At millions
 
 | # | Item | Status |
 |---|------|--------|
-| 25 | One database, one region | Not started. Needs a decision, not code. |
-| 26 | Cost per clinic is not measured | Not started. |
-| 27 | Operations is one person | Not started. The outage plan is the first draft of the runbook. |
+| 27 | One database, one region | Not started. Needs a decision, not code. |
+| 28 | Cost per clinic is not measured | Not started. |
+| 29 | Operations is one person | Not started. The outage plan is the first draft of the runbook, and its recovery steps are marked unproven there. |
