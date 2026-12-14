@@ -18,3 +18,6 @@ html[data-theme="dark"] .messages-row{background:#17312c;border-color:#3f5d52;co
 html[data-theme="dark"] .bubble{background:#22403a;color:#f8f6f0}
 html[data-theme="dark"] .bubble.mine{background:#4fb59b;color:#0b1f1a}
 html[data-theme="dark"] .messages-composer textarea{background:#17312c;border-color:#3f5d52;color:#f8f6f0}
+.thread-booking{margin-top:18px;border-top:1px solid #dce3d7;padding-top:16px}
+.thread-booking-panel{display:grid;gap:10px}
+.thread-booking-panel h3{margin:0;font-size:1rem}

@@ -22,6 +22,9 @@ async function createUser(email, password) {
   return body.localId;
 }
 
+const day = new Date(Date.now() + 86400000);
+const dayKey = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, "0")}-${String(day.getDate()).padStart(2, "0")}`;
+
 async function seedChat(P, S_NILE, S_OTHER) {
   await env.clearFirestore();
   await env.withSecurityRulesDisabled(async (c) => {
@@ -37,6 +40,7 @@ async function seedChat(P, S_NILE, S_OTHER) {
     await setDoc(doc(f, "clinics/clinic-nile/members/" + S_NILE), { role: "doctor", createdAt: 1 });
     await setDoc(doc(f, "clinics/clinic-other/members/" + S_OTHER), { role: "doctor", createdAt: 1 });
     await setDoc(doc(f, "users/" + P), { clinicId: "clinic-nile" });
+    await setDoc(doc(f, "clinics/clinic-nile/patients/" + P + "/private/contact"), { phone: "+201012345678", updatedAt: 1 });
     await setDoc(doc(f, "clinics/clinic-nile/bookings/b-chat"), {
       id: "b-chat", name: "منى عبد الرحمن", type: "new", date: "", note: "", status: "confirmed", turn: 1,
       createdBy: P, createdAt: Date.now(), updatedAt: Date.now(), lastActor: S_NILE,
@@ -133,6 +137,35 @@ try {
       );
     }
   });
+
+  await spage.getByRole("button", { name: "احجز للمريض", exact: true }).click();
+  await spage.locator("#thread-booking-day").fill(dayKey);
+  await spage.locator(".thread-booking-panel .slot-chip").first().waitFor({ timeout: 15000 });
+  await spage.locator(".thread-booking-panel .slot-chip").first().click();
+  const phoneField = await spage.locator("#thread-booking-phone").count();
+  await spage.evaluate(() => document.fonts.ready);
+  await spage.screenshot({ path: "/downloads/ayadati-chat/booking-panel-390.png", fullPage: true });
+  await spage.getByRole("button", { name: "احجز", exact: true }).click();
+  await spage.locator(".directory-booked").first().waitFor({ timeout: 20000 });
+  console.log("STAFF-BOOKED:", (await spage.locator(".directory-booked").first().innerText()).replace(/\s+/g, " ").slice(0, 80), "phoneFieldShown=", phoneField);
+  await spage.screenshot({ path: "/downloads/ayadati-chat/booking-done-390.png", fullPage: true });
+
+  await env.withSecurityRulesDisabled(async (c) => {
+    const f = c.firestore();
+    const bookings = await f.collection("clinics/clinic-nile/bookings").get();
+    for (const b of bookings.docs) {
+      const d = b.data();
+      const card = await f.doc(`clinics/clinic-nile/bookings/${b.id}/private/contact`).get();
+      console.log(`BOOKING: id=${b.id} createdBy=${d.createdBy} lastActor=${d.lastActor} slot=${d.slotId} hasCard=${card.exists}`);
+    }
+  });
+
+  await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/portals");
+  await spage.waitForTimeout(3000);
+  const queueText = (await spage.locator("body").innerText()).replace(/\s+/g, " ");
+  console.log("QUEUE:", queueText.slice(0, 220));
+  await spage.evaluate(() => document.fonts.ready);
+  await spage.screenshot({ path: "/downloads/ayadati-chat/queue-390.png", fullPage: true });
 
   // --- another clinic must see nothing ---
   const octx = await browser.newContext({ viewport: { width: 390, height: 900 }, locale: "ar-EG", timezoneId: "Africa/Cairo" });

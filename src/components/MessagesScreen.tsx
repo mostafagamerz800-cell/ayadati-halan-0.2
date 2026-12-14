@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { auth } from "../lib/firebase";
-import { listDirectory, pilotBookings, type DirectoryEntry } from "../lib/pilotBackend";
+import { addPilotBooking, availableSlots, listDirectory, pilotBookings, type DirectoryEntry, type Slot } from "../lib/pilotBackend";
 import {
   clinicNames,
   ensureMyThread,
@@ -137,6 +137,81 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
     return map;
   }, [staff, threads]);
 
+  // ---- booking from inside the conversation (staff only) ----
+  const todayKey = useMemo(() => {
+    const d = new Date();
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+  }, []);
+  const [bookingOpen, setBookingOpen] = useState(false);
+  const [bookDay, setBookDay] = useState(todayKey);
+  const [bookSlots, setBookSlots] = useState<Slot[] | null>(null);
+  const [bookSlot, setBookSlot] = useState("");
+  const [bookAt, setBookAt] = useState(0);
+  const [bookPhone, setBookPhone] = useState("");
+  const [bookBusy, setBookBusy] = useState(false);
+  const [bookDone, setBookDone] = useState("");
+  const [bookError, setBookError] = useState("");
+  const [needsPhone, setNeedsPhone] = useState(false);
+
+  // The clinic already holds this patient's number when they have booked here before, so the
+  // doctor books without a number ever appearing on screen.
+  const patientHasCard = useMemo(
+    () => staff && Boolean(activePatient) && pilotBookings().some((booking) => booking.createdBy === activePatient),
+    [staff, activePatient, messages],
+  );
+
+  useEffect(() => {
+    if (!bookingOpen || !staff) return;
+    setBookSlots(null);
+    setBookSlot("");
+    setBookAt(0);
+    availableSlots(bookDay, clinicId)
+      .then(setBookSlots)
+      .catch(() => setBookSlots([]));
+  }, [bookingOpen, bookDay, clinicId, staff]);
+
+  const bookForPatient = async () => {
+    if (!staff || !activePatient) return;
+    setBookError("");
+    setBookDone("");
+    if (!bookSlot) {
+      setBookError("اختار ميعاد الأول.");
+      return;
+    }
+    if ((needsPhone || !patientHasCard) && !bookPhone.trim()) {
+      setBookError("مفيش رقم محفوظ للعيادة دي، اكتب رقم المريض.");
+      return;
+    }
+    setBookBusy(true);
+    try {
+      await addPilotBooking(
+        {
+          name: activeThread?.patientName || "مريض",
+          phone: patientHasCard && !needsPhone ? "" : bookPhone,
+          type: "new",
+          date: bookDay,
+          note: "",
+          slotId: bookSlot,
+          slotAt: bookAt,
+        },
+        clinicId,
+        activePatient,
+      );
+      setBookDone(`اتحجز في طابور العيادة: ${bookDay} الساعة ${bookSlot.slice(11)}.`);
+      setBookingOpen(false);
+    } catch {
+      // The clinic had no number on file for this patient: ask for one and try again.
+      if (!needsPhone) {
+        setNeedsPhone(true);
+        setBookError("العيادة معندهاش رقم محفوظ للمريض ده. اكتب الرقم وكمّل الحجز.");
+      } else {
+        setBookError("الحجز ما اتحفظش. جرّب تاني، ومفيش تأكيد قبل الحفظ.");
+      }
+    } finally {
+      setBookBusy(false);
+    }
+  };
+
   const threadList = threads || [];
   const showThread = Boolean(activeClinic && activePatient);
 
@@ -247,6 +322,68 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                   {busy ? "بيتبعت..." : "ابعت"}
                 </button>
               </div>
+
+              {staff && (
+                <div className="thread-booking">
+                  {bookDone && (
+                    <p className="directory-booked" role="status">
+                      {bookDone}
+                    </p>
+                  )}
+                  {!bookingOpen ? (
+                    <button className="clinic-button secondary" onClick={() => setBookingOpen(true)}>
+                      احجز للمريض
+                    </button>
+                  ) : (
+                    <div className="thread-booking-panel">
+                      <h3>احجز للمريض</h3>
+                      <label className="directory-filter" htmlFor="thread-booking-day">
+                        <span>اليوم</span>
+                        <input id="thread-booking-day" type="date" min={todayKey} value={bookDay} onChange={(event) => setBookDay(event.target.value)} />
+                      </label>
+                      {bookSlots === null && <p role="status">بنجيب المواعيد...</p>}
+                      {bookSlots !== null && bookSlots.length === 0 && <p className="field-hint">مفيش مواعيد فاضية في اليوم ده.</p>}
+                      {bookSlots !== null && bookSlots.length > 0 && (
+                        <div className="directory-slots">
+                          {bookSlots.map((slot) => (
+                            <button
+                              key={slot.id}
+                              type="button"
+                              className={bookSlot === slot.id ? "slot-chip selected" : "slot-chip"}
+                              onClick={() => {
+                                setBookSlot(slot.id);
+                                setBookAt(slot.at);
+                                setBookError("");
+                              }}
+                            >
+                              {slot.id.slice(11)}
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                      {(needsPhone || !patientHasCard) && (
+                        <label className="directory-filter" htmlFor="thread-booking-phone">
+                          <span>رقم المريض</span>
+                          <input id="thread-booking-phone" value={bookPhone} onChange={(event) => setBookPhone(event.target.value)} inputMode="tel" placeholder="01xxxxxxxxx" />
+                        </label>
+                      )}
+                      {bookError && (
+                        <p className="auth-alert" role="alert">
+                          {bookError}
+                        </p>
+                      )}
+                      <div className="directory-actions">
+                        <button className="clinic-button primary" disabled={bookBusy} onClick={() => void bookForPatient()}>
+                          {bookBusy ? "بيتحفظ..." : "احجز"}
+                        </button>
+                        <button className="text-link" onClick={() => setBookingOpen(false)}>
+                          إلغاء
+                        </button>
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
             </div>
           )}
         </div>

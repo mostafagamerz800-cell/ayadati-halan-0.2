@@ -291,14 +291,17 @@ service cloud.firestore {
       allow create: if signed()
         && clinicOpen(c)
         && validBooking(request.resource.data, id)
-        && request.resource.data.createdBy == request.auth.uid
         && request.resource.data.lastActor == request.auth.uid
+        // Either the patient books for themselves, or the clinic's own staff books for a
+        // patient of that clinic (from the conversation). Nobody books for another clinic.
+        && (request.resource.data.createdBy == request.auth.uid || staff(c))
         && request.resource.data.status == 'requested'
         && request.resource.data.turn == null
         && request.resource.data.slotAt > request.time.toMillis()
         && getAfter(slotPath(c, request.resource.data.slotId)).data.bookingId == id
         && getAfter(slotPath(c, request.resource.data.slotId)).data.slotAt == request.resource.data.slotAt
-        && validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone);
+        && (validPhone(getAfter(/databases/$(database)/documents/clinics/$(c)/bookings/$(id)/private/contact).data.phone)
+            || exists(patientCardPath(c, request.resource.data.createdBy)));
 
       // Every change names its actor and appends one history entry, id = string(updatedAt).
       allow update: if signed()
@@ -377,7 +380,7 @@ service cloud.firestore {
       allow create: if signed()
         && docId == 'contact'
         && validContact(request.resource.data)
-        && getAfter(bookingPath(c, id)).data.createdBy == request.auth.uid;
+        && (getAfter(bookingPath(c, id)).data.createdBy == request.auth.uid || staff(c));
       // A wrong number used to be permanent: the card was create-only, so the only fix was
       // to cancel and rebook. The patient and reception can correct it; nobody can remove it.
       allow update: if signed()
@@ -387,10 +390,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // ---------- the clinic's record of a patient's contact ----------
+    // Written by the patient with their first booking, read by reception and the patient.
+    // The doctor's screen never reads it, which is what lets staff book without the number
+    // ever being shown to them.
+    match /clinics/{c}/patients/{p} {
+      allow get, list: if signed() && (p == request.auth.uid || role(c, 'receptionist') || isAdmin());
+      allow create, update: if signed() && p == request.auth.uid;
+      allow delete: if false;
+      match /private/{docId} {
+        allow get: if signed() && docId == 'contact'
+          && (p == request.auth.uid || role(c, 'receptionist') || isAdmin());
+        allow create, update: if signed() && docId == 'contact'
+          && validContact(request.resource.data)
+          && (p == request.auth.uid || role(c, 'receptionist'));
+        allow delete: if false;
+      }
+    }
+
     // ---------- clinic threads: one conversation per patient per clinic ----------
     // The thread id is the patient's uid, so a patient can only ever name their own thread.
     // Everything sits under clinics/{c}, so the boundary is the same membership check the
     // bookings use: staff(c) can read their clinic's threads and nothing from another clinic.
+    function patientCardPath(c, p) {
+      return /databases/$(database)/documents/clinics/$(c)/patients/$(p)/private/contact;
+    }
     function threadPath(c, t) {
       return /databases/$(database)/documents/clinics/$(c)/threads/$(t);
     }
@@ -477,8 +501,9 @@ service cloud.firestore {
         && request.resource.data.keys().hasOnly(['bookingId', 'slotAt', 'createdAt'])
         && request.resource.data.slotAt > request.time.toMillis()
         && validId(request.resource.data.bookingId)
-        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
-        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId;
+        && getAfter(bookingPath(c, request.resource.data.bookingId)).data.slotId == slotId
+        && (getAfter(bookingPath(c, request.resource.data.bookingId)).data.createdBy == request.auth.uid
+            || staff(c));
       // A slot only comes back on the market when its booking ends in the same write.
       // Deleting the lock on its own left a live booking holding a time anyone could take.
       allow delete: if signed()
@@ -520,7 +545,8 @@ service cloud.firestore {
         && request.resource.data.bookingId == id
         && request.resource.data.status == 'new'
         && request.resource.data.handledAt == null
-        && getAfter(bookingPath(request.resource.data.clinicId, id)).data.createdBy == request.auth.uid;
+        && (getAfter(bookingPath(request.resource.data.clinicId, id)).data.createdBy == request.auth.uid
+            || staff(request.resource.data.clinicId));
       allow get, list: if isService() || isAdmin();
       allow update: if isService()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt'])

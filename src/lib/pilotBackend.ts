@@ -123,21 +123,32 @@ export function readBookingDraft():BookingDraft|null{
  try{const raw=window.localStorage.getItem(DRAFT_KEY);if(!raw)return null;const d=JSON.parse(raw) as BookingDraft;return typeof d?.name==='string'?d:null;}catch{return null;}
 }
 export function clearBookingDraft(){try{window.localStorage.removeItem(DRAFT_KEY);}catch{/* nothing to clear */}}
-export async function addPilotBooking(data:BookingDraft,targetClinicId?:string):Promise<MvpBooking>{
+export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,forPatientUid?:string):Promise<MvpBooking>{
  const target=targetClinicId||data.clinicId||clinicId;
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user||user.isAnonymous)throw Error('Sign in first');
+  // A clinic's staff books for the patient in the conversation: the booking belongs to that
+  // patient (createdBy), and the staff member is recorded as the one who acted (lastActor).
+  const owner=forPatientUid||user.uid;
   if(data.note.trim())throw Error('No clinical notes in pilot');
-  const phone=normalizeEgyptianMobile(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
+  // The patient's own booking always carries their number. A staff booking may rely on the
+  // card the clinic already holds for that patient, so no number is typed or shown.
+  const needsPhone = !forPatientUid || Boolean(data.phone.trim());
+  const phone = needsPhone ? normalizeEgyptianMobile(data.phone) : '';
+  if (needsPhone && !phone) throw Error('Phone must be an Egyptian mobile');
   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
   const ref=doc(collection(db,`${baseFor(target)}/bookings`)),now=Date.now();
-  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
+  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
   batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
   batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
-  batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
+  if(phone){
+   batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
+   // The clinic's own record of this patient's number, written once and reused by staff bookings.
+   batch.set(doc(db,`${baseFor(target)}/patients/${owner}/private/contact`),{phone,updatedAt:now});
+  }
   batch.set(doc(db,`alerts/${ref.id}`),{clinicId:target,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
   await batch.commit();
   clearBookingDraft();
