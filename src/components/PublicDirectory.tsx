@@ -1,6 +1,17 @@
-import { useEffect, useMemo, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ArrowRight, MapPin, Phone, Search, Stethoscope } from "lucide-react";
-import { listDirectory, type DirectoryEntry } from "../lib/pilotBackend";
+import { onAuthStateChanged } from "firebase/auth";
+import { auth } from "../lib/firebase";
+import {
+  addPilotBooking,
+  availableSlots,
+  clearBookingDraft,
+  listDirectory,
+  readBookingDraft,
+  saveBookingDraft,
+  type DirectoryEntry,
+  type Slot,
+} from "../lib/pilotBackend";
 import { specialtyLabel } from "../lib/clinicProfile";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
@@ -31,6 +42,72 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [specialty, setSpecialty] = useState("all");
   const ar = lang === "ar";
   const Arrow = ar ? ArrowLeft : ArrowRight;
+  const open = entries?.find((entry) => entry.id === clinicId) || null;
+
+  // ---- booking at this clinic ----
+  const today = new Date();
+  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, "0")}-${String(today.getDate()).padStart(2, "0")}`;
+  const [uid, setUid] = useState<string | null>(auth.currentUser?.uid ?? null);
+  const [day, setDay] = useState(todayKey);
+  const [slots, setSlots] = useState<Slot[] | null>(null);
+  const [slotId, setSlotId] = useState("");
+  const [slotAt, setSlotAt] = useState(0);
+  const [name, setName] = useState(() => readBookingDraft()?.name || "");
+  const [phone, setPhone] = useState(() => readBookingDraft()?.phone || "");
+  const [bookingBusy, setBookingBusy] = useState(false);
+  const [bookingError, setBookingError] = useState("");
+  const [booked, setBooked] = useState<{ day: string; time: string } | null>(null);
+
+  useEffect(() => onAuthStateChanged(auth, (user) => setUid(user ? user.uid : null)), []);
+
+  const loadSlots = useCallback(
+    (clinic: string, date: string) => {
+      setSlots(null);
+      setSlotId("");
+      setSlotAt(0);
+      availableSlots(date, clinic)
+        .then((rows) => setSlots(rows))
+        .catch(() => setSlots([]));
+    },
+    [],
+  );
+
+  useEffect(() => {
+    if (!open) return;
+    setBooked(null);
+    setBookingError("");
+    loadSlots(open.id, day);
+  }, [open?.id, day, loadSlots]);
+
+  const submitBooking = async () => {
+    if (!open) return;
+    setBookingError("");
+    if (!slotId) {
+      setBookingError(ar ? "اختار ميعاد الأول." : "Pick a time first.");
+      return;
+    }
+    if (name.trim().split(/\s+/).length < 2) {
+      setBookingError(ar ? "اكتب اسمك بالكامل (اسمين على الأقل)." : "Write your full name (at least two words).");
+      return;
+    }
+    if (!uid) {
+      // Keep what they typed and which clinic they were booking at, then send them to sign in.
+      saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id });
+      setBookingError(ar ? "سجّل دخولك الأول، وبعدين ارجع للعيادة وكمّل الحجز. البيانات اللي كتبتها محفوظة على الجهاز ده." : "Sign in first, then come back to this clinic and finish the booking. What you typed is kept on this device.");
+      return;
+    }
+    setBookingBusy(true);
+    try {
+      await addPilotBooking({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id }, open.id);
+      clearBookingDraft();
+      setBooked({ day, time: slotId.slice(11) });
+      loadSlots(open.id, day);
+    } catch (err) {
+      setBookingError(ar ? "الحجز ما اتحفظش. حدّث الصفحة وجرب تاني، ومفيش تأكيد قبل الحفظ." : "The booking was not saved. Refresh and try again; nothing is confirmed until it is saved.");
+    } finally {
+      setBookingBusy(false);
+    }
+  };
 
   const load = () => {
     setError("");
@@ -44,7 +121,6 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   };
   useEffect(load, []);
 
-  const open = entries?.find((entry) => entry.id === clinicId) || null;
 
   const specialties = useMemo(() => {
     const seen = new Map<string, string>();
@@ -91,8 +167,6 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   <dt>{ar ? "المواعيد" : "Hours"}</dt>
                   <dd>{hoursOf(open, ar) || (ar ? "مش مذكورة" : "Not given")}</dd>
                 </div>
-                <div>
-                </div>
               </dl>
               <div className="directory-actions">
                 {open.mapsUrl && (
@@ -102,11 +176,94 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   </a>
                 )}
               </div>
-              <p className="directory-note">
-                {ar
-                  ? "الحجز أونلاين لسه شغال على عيادة التجربة بس. حجز العيادة دي أونلاين لسه مش متاح."
-                  : "Online booking still runs on the pilot clinic only. Online booking at this clinic is not open yet."}
-              </p>
+              {booked ? (
+                <div className="directory-booked" role="status">
+                  <p>
+                    {ar
+                      ? `تم حفظ طلبك: ${new Date(`${booked.day}T00:00:00`).toLocaleDateString("ar-EG", { weekday: "long", day: "numeric", month: "long" })} الساعة ${booked.time}.`
+                      : `Your request is saved: ${new Date(`${booked.day}T00:00:00`).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })} at ${booked.time}.`}
+                  </p>
+                  <p className="field-hint">
+                    {ar
+                      ? "العيادة هي اللي تأكد الموعد. مش موعد مؤكد لحد ما العيادة توافق."
+                      : "The clinic confirms it. It is not a confirmed appointment until the clinic accepts it."}
+                  </p>
+                </div>
+              ) : (
+                <div className="directory-booking">
+                  <h2>{ar ? "احجز في العيادة دي" : "Book at this clinic"}</h2>
+                  <label className="directory-filter" htmlFor="booking-day">
+                    <span>{ar ? "اليوم" : "Day"}</span>
+                    <input id="booking-day" type="date" min={todayKey} value={day} onChange={(event) => setDay(event.target.value)} />
+                  </label>
+                  {slots === null && <p role="status">{ar ? "بنجيب المواعيد المتاحة..." : "Loading available times..."}</p>}
+                  {slots !== null && slots.length === 0 && (
+                    <p className="directory-empty">
+                      {ar ? "مفيش مواعيد فاضية في اليوم ده. جرّب يوم تاني." : "No free times that day. Try another day."}
+                    </p>
+                  )}
+                  {slots !== null && slots.length > 0 && (
+                    <div className="directory-slots" role="group" aria-label={ar ? "المواعيد المتاحة" : "Available times"}>
+                      {slots.map((slot) => (
+                        <button
+                          key={slot.id}
+                          type="button"
+                          className={slotId === slot.id ? "slot-chip selected" : "slot-chip"}
+                          onClick={() => {
+                            setSlotId(slot.id);
+                            setSlotAt(slot.at);
+                            setBookingError("");
+                          }}
+                        >
+                          {slot.id.slice(11)}
+                        </button>
+                      ))}
+                    </div>
+                  )}
+                  <label className="directory-filter" htmlFor="booking-name">
+                    <span>{ar ? "اسمك" : "Your name"}</span>
+                    <input id="booking-name" value={name} onChange={(event) => setName(event.target.value)} autoComplete="name" />
+                  </label>
+                  <label className="directory-filter" htmlFor="booking-phone">
+                    <span>{ar ? "موبايلك" : "Your mobile"}</span>
+                    <input
+                      id="booking-phone"
+                      value={phone}
+                      onChange={(event) => setPhone(event.target.value)}
+                      inputMode="tel"
+                      autoComplete="tel"
+                      placeholder="01xxxxxxxxx"
+                    />
+                  </label>
+                  {bookingError && (
+                    <p className="auth-alert" role="alert">
+                      {bookingError}
+                    </p>
+                  )}
+                  <div className="directory-actions">
+                    <button className="clinic-button primary" onClick={() => void submitBooking()} disabled={bookingBusy}>
+                      {bookingBusy ? (ar ? "بيتحفظ..." : "Saving...") : ar ? "أكد الحجز" : "Confirm the booking"}
+                    </button>
+                  </div>
+                  {!uid && (
+                    <p className="directory-note">
+                      {ar
+                        ? "الحجز محتاج حساب. لو معندكش حساب، بوابة المريض بتعملك واحد في دقيقة. "
+                        : "Booking needs an account. If you do not have one, the patient portal makes one in a minute. "}
+                      <button
+                        className="text-link"
+                        onClick={() => {
+                          if (open)
+                            saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id });
+                          window.location.hash = "#/portals";
+                        }}
+                      >
+                        {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
+                      </button>
+                    </p>
+                  )}
+                </div>
+              )}
             </article>
           </div>
         </main>

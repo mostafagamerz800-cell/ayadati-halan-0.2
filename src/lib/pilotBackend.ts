@@ -15,6 +15,9 @@ const validId = (v: string) => /^[a-zA-Z0-9_-]{1,128}$/.test(v);
 let clinicId = DEFAULT_CLINIC;
 export const pilotClinicId = () => clinicId;
 const base = () => `clinics/${clinicId}`;
+// A booking can target a clinic other than the one this session works on: the directory
+// lets a patient book at any active clinic.
+const baseFor = (id: string) => `clinics/${id}`;
 const bookings = () => collection(db, `${base()}/bookings`);
 async function resolveClinic(uid: string): Promise<string> {
   const fromUrl = new URLSearchParams(window.location.search).get('clinic') || '';
@@ -78,18 +81,20 @@ const pad=(n:number)=>String(n).padStart(2,'0');
 export const slotIdFor=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const slotLabel=(id:string)=>id.slice(11);
 export type Slot={id:string;at:number};
-export async function clinicHours():Promise<{slotMinutes:number;openFrom:string;openTo:string}>{
+export async function clinicHours(targetClinicId?:string):Promise<{slotMinutes:number;openFrom:string;openTo:string}>{
+ const target=targetClinicId||clinicId;
  try{
-  const snap=await getDoc(doc(db,`clinicDirectory/${clinicId}`));
+  const snap=await getDoc(doc(db,`clinicDirectory/${target}`));
   if(snap.exists()){const d=snap.data();return{slotMinutes:Number(d.slotMinutes)||20,openFrom:String(d.openFrom||'09:00'),openTo:String(d.openTo||'17:00')};}
  }catch{/* public directory may not exist yet: fall back to defaults */}
  return {slotMinutes:20,openFrom:'09:00',openTo:'17:00'};
 }
 // Times the patient can pick: the clinic's open hours minus the slots already taken.
 // Slot documents hold no patient data, so listing them is safe for a signed-in visitor.
-export async function availableSlots(date:string):Promise<Slot[]>{
+export async function availableSlots(date:string,targetClinicId?:string):Promise<Slot[]>{
  if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return [];
- const {slotMinutes,openFrom,openTo}=await clinicHours();
+ const target=targetClinicId||clinicId;
+ const {slotMinutes,openFrom,openTo}=await clinicHours(target);
  const [fh,fm]=openFrom.split(':').map(Number);
  const [th,tm]=openTo.split(':').map(Number);
  const [y,m,d]=date.split('-').map(Number);
@@ -97,7 +102,7 @@ export async function availableSlots(date:string):Promise<Slot[]>{
  const end=new Date(y,m-1,d,th,tm,0,0).getTime();
  const taken=new Set<string>();
  try{
-  const snap=await getDocs(query(collection(db,`${base()}/slots`),where('slotAt','>=',start),where('slotAt','<',end)));
+  const snap=await getDocs(query(collection(db,`${baseFor(target)}/slots`),where('slotAt','>=',start),where('slotAt','<',end)));
   snap.forEach(x=>taken.add(x.id));
  }catch{/* if the list is refused the picker still offers times; the batch write is what enforces uniqueness */}
  const out:Slot[]=[];
@@ -111,28 +116,29 @@ export async function availableSlots(date:string):Promise<Slot[]>{
 }
 
 // ---- booking ----
-export type BookingDraft={name:string;phone:string;type:string;date:string;note:string;slotId?:string;slotAt?:number};
+export type BookingDraft={name:string;phone:string;type:string;date:string;note:string;slotId?:string;slotAt?:number;clinicId?:string};
 // What a visitor typed before signing up survives the sign-in round trip on this device.
 export function saveBookingDraft(draft:BookingDraft){try{window.localStorage.setItem(DRAFT_KEY,JSON.stringify(draft));}catch{/* storage full or blocked */}}
 export function readBookingDraft():BookingDraft|null{
  try{const raw=window.localStorage.getItem(DRAFT_KEY);if(!raw)return null;const d=JSON.parse(raw) as BookingDraft;return typeof d?.name==='string'?d:null;}catch{return null;}
 }
 export function clearBookingDraft(){try{window.localStorage.removeItem(DRAFT_KEY);}catch{/* nothing to clear */}}
-export async function addPilotBooking(data:BookingDraft):Promise<MvpBooking>{
+export async function addPilotBooking(data:BookingDraft,targetClinicId?:string):Promise<MvpBooking>{
+ const target=targetClinicId||data.clinicId||clinicId;
  return pilotAction(async()=>{
   const user=auth.currentUser;if(!user||user.isAnonymous)throw Error('Sign in first');
   if(data.note.trim())throw Error('No clinical notes in pilot');
   const phone=normalizeEgyptianMobile(data.phone);if(!phone)throw Error('Phone must be an Egyptian mobile');
   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
-  const ref=doc(bookings()),now=Date.now();
+  const ref=doc(collection(db,`${baseFor(target)}/bookings`)),now=Date.now();
   const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:user.uid,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
   batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt});
-  batch.set(doc(db,`${base()}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
-  batch.set(doc(db,`${base()}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
-  batch.set(doc(db,`alerts/${ref.id}`),{clinicId,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
+  batch.set(doc(db,`${baseFor(target)}/slots/${data.slotId}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now});
+  batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
+  batch.set(doc(db,`alerts/${ref.id}`),{clinicId:target,bookingId:ref.id,createdAt:now,status:'new',handledAt:null});
   await batch.commit();
   clearBookingDraft();
   return b;
