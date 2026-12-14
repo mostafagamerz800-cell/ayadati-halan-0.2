@@ -25,7 +25,7 @@ const booking=(id,uid,at)=>({id,name:'مريض تجريبي',type:'new',date:'20
 const hist=(at,uid,from,to,turn=null,role='patient')=>({at,actor:uid,actorRole:role,from,to,turn});
 
 let pass=0;const fails=[];
-const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){fails.push(name);console.log('FAIL',name,'->',String(e.message||e).split('\n')[0]);}};
+const ok=async(name,p)=>{try{await p;pass++;console.log('PASS',name);}catch(e){fails.push(name);console.log('FAIL',name,'->',String(e.message||e).replace(/\s+/g,' ').slice(0,400));}};
 
 async function book(f,clinicId,id,uid,at){
   const b=writeBatch(f);
@@ -96,32 +96,53 @@ try{
     batch.set(doc(ra,'clinics/clinic-a/meta/turnCounter'),{next:2,lastBookingId:'a3'});
     return batch.commit();
   })()));
+  // the doctor "call next" batch, written the way the app writes it
   await ok('CONTROL the doctor moves the queue with actorRole=doctor',assertSucceeds((async()=>{
-    const {batch}=await move(da,'clinic-a','a3','da','confirmed','in-consult','doctor',1);
-    batch.set(doc(da,'clinics/clinic-a/meta/queueState'),{currentInConsult:'a3'});
-    return batch.commit();
+    const at=Date.now()+6000;
+    const cur=await getDoc(doc(da,'clinics/clinic-a/bookings/a3'));
+    const b=writeBatch(da);
+    b.set(doc(da,'clinics/clinic-a/bookings/a3'),{...cur.data(),status:'in-consult',updatedAt:at,lastActor:'da'});
+    b.set(doc(da,'clinics/clinic-a/bookings/a3/history/'+at),hist(at,'da','confirmed','in-consult',1,'doctor'));
+    b.set(doc(da,'clinics/clinic-a/meta/queueState'),{currentInConsult:'a3'});
+    return b.commit();
   })()));
 
-  // ---- 3. OPEN: the contact card is create-only, so a wrong number can never be fixed ----
-  await ok('OPEN a patient cannot correct their own contact phone',
-    assertFails(updateDoc(doc(pb,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345670',updatedAt:2})));
+  // ---- 3. FIXED: a wrong contact number can be corrected ----
+  await ok('FIXED a patient can correct their own contact phone',
+    assertSucceeds(updateDoc(doc(pb,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345670',updatedAt:2})));
+  await ok('CONTROL another patient cannot correct it',
+    assertFails(updateDoc(doc(pa,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345671',updatedAt:3})));
+  await ok('CONTROL a receptionist can correct it',
+    assertSucceeds(updateDoc(doc(ra,'clinics/clinic-a/bookings/a3/private/contact'),{phone:'+201012345672',updatedAt:4})));
+  await ok('CONTROL nobody can delete a contact card',
+    assertFails(deleteDoc(doc(ra,'clinics/clinic-a/bookings/a3/private/contact'))));
 
   // ---- 4. OPEN: an admin reads patient phone numbers in a clinic they are not staff of ----
   await ok('OPEN an admin reads a patient contact card anywhere',
     assertSucceeds(getDoc(doc(admin,'clinics/clinic-b/bookings/b1/private/contact'))));
 
-  // ---- 5. OPEN: the owner has no write path to their own clinic document ----
-  await ok('OPEN a clinic owner cannot update their own clinic document',
-    assertFails(updateDoc(doc(da,'clinics/clinic-a'),{name:'اسم جديد',updatedAt:2})));
+  // ---- 5. FIXED: the owner edits their own clinic, but not its status ----
+  await ok('FIXED a clinic owner can update their own clinic document',
+    assertSucceeds(updateDoc(doc(da,'clinics/clinic-a'),{name:'اسم جديد',updatedAt:2})));
+  await ok('CONTROL a clinic owner cannot change the clinic status',
+    assertFails(updateDoc(doc(da,'clinics/clinic-a'),{status:'suspended',updatedAt:3})));
+  await ok('CONTROL another clinic owner cannot edit it',
+    assertFails(updateDoc(doc(db('db'),'clinics/clinic-a'),{name:'x',updatedAt:4})));
 
-  // ---- 6. OPEN: directory fields other than name and phone are untyped and unbounded ----
-  await ok('OPEN an owner publishes a card with an empty name and an object as the address',
-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
+  // ---- 6. FIXED: a public card is typed and capped ----
+  await ok('FIXED a card with an empty name and an object as the address is refused',
+    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{
       id:'clinic-a',name:'',specialty:{a:'b'},address:{nested:{deep:'x'.repeat(2000)}},phone:'+201000000001',updatedAt:2})));
+  await ok('CONTROL a well formed card is accepted',
+    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:2})));
+  await ok('CONTROL an over long address is refused',
+    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',address:'x'.repeat(201),phone:'+201000000001',updatedAt:3})));
 
-  // ---- 7. OPEN: membership documents have no shape check ----
-  await ok('OPEN a doctor creates their own membership with extra fields',
-    assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor',displayName:'anything',isOwner:true,blob:'x'.repeat(500)})));
+  // ---- 7. FIXED: membership documents have a shape ----
+  await ok('FIXED a membership with extra fields is refused',
+    assertFails(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor',displayName:'anything',isOwner:true})));
+  await ok('CONTROL a plain membership is accepted',
+    assertSucceeds(setDoc(doc(db('dy'),'clinics/clinic-y/members/dy'),{role:'doctor'})));
 
   // ---- 8. OPEN: slot documents are listable by any signed-in account, across clinics ----
   await ok('OPEN a patient lists another clinic slot documents (uid and bookingId included)',
@@ -141,11 +162,18 @@ try{
   await ok('OPEN an admin points an account at a clinic that does not exist',
     assertSucceeds(setDoc(doc(admin,'users/pz'),{clinicId:'no-such-clinic',role:'receptionist',updatedAt:1})));
 
-  // ---- 11. OPEN: a suspended clinic keeps its public listing and its owner keeps writing it ----
-  await setDoc(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()});
-  await ok('OPEN a suspended clinic is still listed publicly',assertSucceeds(getDoc(doc(anon,'clinicDirectory/clinic-a'))));
-  await ok('OPEN a suspended clinic owner still updates the public listing',
-    assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',phone:'+201000000001',updatedAt:Date.now()})));
+  // ---- 11. FIXED: suspension takes the public listing with it ----
+  await ok('FIXED suspending a clinic without removing its listing is refused',
+    assertFails(setDoc(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()})));
+  await ok('FIXED suspension removes the listing in the same write',assertSucceeds((async()=>{
+    const b=writeBatch(admin);
+    b.set(doc(admin,'clinics/clinic-a'),{...clinic('clinic-a','da','suspended'),updatedAt:Date.now()});
+    b.delete(doc(admin,'clinicDirectory/clinic-a'));
+    return b.commit();
+  })()));
+  await ok('FIXED the listing is gone',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the listing is still there');})());
+  await ok('FIXED a suspended clinic owner cannot republish the listing',
+    assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),{id:'clinic-a',name:'عيادة أ',phone:'+201000000001',updatedAt:Date.now()})));
   await ok('CONTROL a suspended clinic cannot take a new booking',
     assertFails(book(pa,'clinic-a','a4','pa',future+5*DAY)));
 

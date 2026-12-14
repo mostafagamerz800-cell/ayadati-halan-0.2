@@ -107,7 +107,8 @@ try{
   await ok('doctor cannot list contact cards',assertFails(getDocs(collection(da,'clinics/clinic-a/bookings/a1/private'))));
   await ok('patient reads own contact card',assertSucceeds(getDoc(doc(pa,'clinics/clinic-a/bookings/a1/private/contact'))));
   await ok('other patient cannot read the contact card',assertFails(getDoc(doc(pb,'clinics/clinic-a/bookings/a1/private/contact'))));
-  await ok('nobody can edit a contact card',assertFails(setDoc(doc(ra,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999999',updatedAt:2})));
+  await ok('a receptionist can correct a contact card',assertSucceeds(setDoc(doc(ra,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999999',updatedAt:2})));
+  await ok('a doctor cannot edit a contact card',assertFails(setDoc(doc(da,'clinics/clinic-a/bookings/a1/private/contact'),{phone:'+201099999998',updatedAt:3})));
 
   // ---- 5. attribution: every change names its actor and leaves a trail ----
   await ok('a change without lastActor is refused',assertFails(setDoc(doc(ra,'clinics/clinic-a/bookings/a1'),{...booking('a1','pa',future+DAY),status:'confirmed',turn:1,updatedAt:5})));
@@ -150,12 +151,17 @@ try{
   await ok('admin suspends a clinic (oversight)',assertSucceeds(setDoc(doc(admin,'clinics/clinic-dp2'),clinic('clinic-dp2','dp','suspended'))));
   // ---- 10. the public listing needs a confirmed email, the portal does not ----
   const verified=(uid)=>env.authenticatedContext(uid,{firebase:{sign_in_provider:'password'},email_verified:true}).firestore();
-  const unverified=db('dp');
-  const entry={id:'clinic-dp2',name:'عيادة د',specialty:'باطنة',address:'القاهرة',phone:'+201000000002',updatedAt:1};
-  await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-dp2'),entry)));
-  await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('dp'),'clinicDirectory/clinic-dp2'),entry)));
-  await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-dp2'),{...entry,name:'x'})));
-  await ok('an admin lists any clinic',assertSucceeds(setDoc(doc(admin,'clinicDirectory/clinic-p'),{...entry,id:'clinic-p'})));
+  const unverified=db('da'); // owns clinic-a, email not confirmed in this context
+  const entryA={id:'clinic-a',name:'عيادة أ',specialty:'باطنة',address:'القاهرة',phone:'+201000000001',updatedAt:1};
+  await ok('an unconfirmed email cannot list the clinic publicly',assertFails(setDoc(doc(unverified,'clinicDirectory/clinic-a'),entryA)));
+  await ok('a confirmed email lists the clinic publicly',assertSucceeds(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
+  await ok('a doctor cannot list a clinic they do not own',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
+  await ok('an admin lists any clinic',assertSucceeds(setDoc(doc(admin,'clinicDirectory/clinic-p'),{...entryA,id:'clinic-p'})));
+  // ---- 11. suspension takes the public listing with it ----
+  await ok('suspending a clinic without removing its listing is refused',assertFails(setDoc(doc(admin,'clinics/clinic-a'),clinic('clinic-a','da','suspended'))));
+  await ok('suspending and removing the listing in one batch works',assertSucceeds((async()=>{const b=writeBatch(admin);b.set(doc(admin,'clinics/clinic-a'),clinic('clinic-a','da','suspended'));b.delete(doc(admin,'clinicDirectory/clinic-a'));return b.commit();})()));
+  await ok('the listing is gone once the clinic is suspended',(async()=>{const snap=await getDoc(doc(anon,'clinicDirectory/clinic-a'));if(snap.exists())throw Error('the clinic is still listed');})());
+  await ok('a suspended clinic owner cannot republish the listing',assertFails(setDoc(doc(verified('da'),'clinicDirectory/clinic-a'),entryA)));
 
   console.log(`\n${pass} passed, ${fails.length} failed`);
   if(fails.length) console.log('FAILED:',fails.join(' | '));

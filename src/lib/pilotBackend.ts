@@ -1,6 +1,6 @@
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,doc,getDoc,getDocFromServer,getDocs,onSnapshot,query,where,setDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 export const PILOT = import.meta.env.VITE_SECURE_PILOT === 'true';
@@ -276,11 +276,17 @@ export async function publishDirectory(input:{specialty?:string;address?:string}
  });
 }
 // Oversight, not a gate: an admin can suspend or reactivate a clinic at any time.
+// Suspending takes the public listing with it in the same write, because the rules refuse
+// a clinic that is not active keeping a directory entry. Reactivating does not put the
+// listing back: the owner republishes it, so a clinic never reappears to patients by itself.
 export async function setClinicStatus(id:string,status:'active'|'suspended'){
  return pilotAction(async()=>{
   const snap=await getDoc(doc(db,`clinics/${id}`));
   if(!snap.exists())throw Error('No clinic');
-  await updateDoc(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
+  const batch=writeBatch(db);
+  batch.update(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
+  if(status!=='active')batch.delete(doc(db,`clinicDirectory/${id}`));
+  await batch.commit();
  });
 }
 export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
