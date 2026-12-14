@@ -63,6 +63,15 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
       .catch(() => setClinics([]));
   }, [staff]);
 
+  // Coming back to the screen (or reloading it) opens the newest conversation instead of
+  // leaving an empty pane that looks like the messages were lost.
+  useEffect(() => {
+    if (staff) return;
+    if (!threads || threads.length === 0 || openClinic) return;
+    setOpenClinic(threads[0].clinicId);
+    setOpenPatient(threads[0].patientUid);
+  }, [staff, threads, openClinic]);
+
   const activeClinic = staff ? clinicId : openClinic;
   const activePatient = staff ? openPatient : myUid;
 

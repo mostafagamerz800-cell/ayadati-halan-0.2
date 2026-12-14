@@ -56,7 +56,8 @@ const signIn = async (page, email, password, clinicParam = "") => {
   await page.locator("#auth-email").fill(email);
   await page.locator("#auth-password").fill(password);
   await page.locator(".auth-submit").click();
-  await page.locator("[data-portal]").first().waitFor({ timeout: 30000 });
+  // The account lands on whichever portal its role allows; the screens we test are at #/messages.
+  await page.waitForTimeout(3000);
 };
 
 try {
@@ -98,6 +99,9 @@ try {
   spage.on("pageerror", (e) => console.log("PAGEERROR-staff:", e.message));
   await signIn(spage, "chat-nile@example.invalid", "ChatPass123456", "?clinic=clinic-nile");
   await spage.goto("http://127.0.0.1:4180/?clinic=clinic-nile#/messages");
+  await spage.waitForTimeout(3500);
+  console.log("STAFF-PAGE:", (await spage.locator("body").innerText()).replace(/\s+/g, " ").slice(0, 320));
+  await spage.screenshot({ path: "/downloads/ayadati-chat/debug-staff.png", fullPage: true });
   await spage.locator(".messages-row").first().waitFor({ timeout: 20000 });
   const staffRows = await spage.locator(".messages-row").count();
   await spage.locator(".messages-row").first().click();
