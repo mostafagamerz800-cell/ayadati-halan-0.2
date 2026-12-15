@@ -1,4 +1,5 @@
 import { useEffect, useState, type ReactNode } from "react";
+import { ensureMyThread } from "../lib/threads";
 import { pilotClinicName } from "../lib/pilotBackend";
 import { requestSignup } from "../lib/authIntent";
 import {
@@ -454,6 +455,14 @@ function PatientTicket({ booking: b }: { booking: MvpBooking }) {
 export function PatientPortal(props: Common) {
   // Cancelling a booked appointment asks first, in place, because it cannot be undone.
   const [confirmCancel, setConfirmCancel] = useState("");
+  // Talking to the clinic starts from the appointment itself, not from a page you have to find.
+  const talkToClinic = async (booking: MvpBooking) => {
+    // The clinic id is on the booking document; the shared booking type predates it.
+    const clinic = (booking as unknown as { clinicId?: string }).clinicId || "";
+    if (!clinic) return;
+    await ensureMyThread(clinic, booking.name || "");
+    window.location.hash = "#/messages";
+  };
   const [tab, setTab] = useState("follow");
   return (
     <Frame {...props} role="patient" tab={tab} onTab={setTab}>
@@ -571,6 +580,14 @@ export function PatientPortal(props: Common) {
                         أنا وصلت
                       </button>
                     )}
+                    <button
+                      className="portal-button"
+                      type="button"
+                      id={"talk-" + b.id}
+                      onClick={() => void talkToClinic(b)}
+                    >
+                      كلّم العيادة
+                    </button>
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
                       (b.slotAt || 0) > Date.now() && (
