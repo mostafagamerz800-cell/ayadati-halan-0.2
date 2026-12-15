@@ -452,6 +452,8 @@ function PatientTicket({ booking: b }: { booking: MvpBooking }) {
   );
 }
 export function PatientPortal(props: Common) {
+  // Cancelling a booked appointment asks first, in place, because it cannot be undone.
+  const [confirmCancel, setConfirmCancel] = useState("");
   const [tab, setTab] = useState("follow");
   return (
     <Frame {...props} role="patient" tab={tab} onTab={setTab}>
@@ -572,13 +574,32 @@ export function PatientPortal(props: Common) {
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
                       (b.slotAt || 0) > Date.now() && (
-                        <button
-                          className="portal-button"
-                          disabled={props.busy}
-                          onClick={() => props.onCancel?.(b.id)}
-                        >
-                          إلغاء الموعد
-                        </button>
+                        confirmCancel === b.id ? (
+                          <span className="settings-confirm-actions" id="cancel-confirm">
+                            <button
+                              className="portal-button"
+                              disabled={props.busy}
+                              id="cancel-yes"
+                              onClick={() => {
+                                setConfirmCancel("");
+                                props.onCancel?.(b.id);
+                              }}
+                            >
+                              أيوه، الغِ الموعد
+                            </button>
+                            <button className="portal-button" type="button" onClick={() => setConfirmCancel("")}>
+                              رجوع
+                            </button>
+                          </span>
+                        ) : (
+                          <button
+                            className="portal-button"
+                            disabled={props.busy}
+                            onClick={() => setConfirmCancel(b.id)}
+                          >
+                            إلغاء الموعد
+                          </button>
+                        )
                       )}
                   </article>
                 ))}

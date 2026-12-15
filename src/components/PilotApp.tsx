@@ -13,6 +13,7 @@ import { ensureOwnerDoctor, listClinicDoctors, pilotClinicId, pilotClinicMissing
 import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
+import { SettingsScreen } from "./SettingsScreen";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -183,6 +184,9 @@ export function PilotApp() {
               <a href="#/feedback" className={route.startsWith("#/feedback") ? "is-on" : ""}>
                 رأيك
               </a>
+              <a href="#/settings" className={route.startsWith("#/settings") ? "is-on" : ""}>
+                الإعدادات
+              </a>
             </>
           ) : (
             <>
@@ -194,6 +198,9 @@ export function PilotApp() {
               </a>
               <a href="#/notices" className={route.startsWith("#/notices") ? "is-on" : ""}>
                 الإعلانات
+              </a>
+              <a href="#/settings" className={route.startsWith("#/settings") ? "is-on" : ""}>
+                الإعدادات
               </a>
             </>
           )}
@@ -346,6 +353,14 @@ export function PilotApp() {
       </>
     );
   }
+  if (route.startsWith("#/settings"))
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <SettingsScreen role={pilotRole()} onBack={() => go("#/portals")} onSignOut={leave} />
+      </>
+    );
   if (route.startsWith("#/messages")) {
     if (!currentUser)
       return (
