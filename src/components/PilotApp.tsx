@@ -14,6 +14,7 @@ import type { MvpBooking } from "../lib/devSync";
 import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
 import { SettingsScreen } from "./SettingsScreen";
+import { DashboardScreen } from "./DashboardScreen";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -196,8 +197,8 @@ export function PilotApp() {
               <a href="#/messages" className={route.startsWith("#/messages") ? "is-on" : ""}>
                 الرسائل
               </a>
-              <a href="#/notices" className={route.startsWith("#/notices") ? "is-on" : ""}>
-                الإعلانات
+              <a href="#/dashboard" className={route.startsWith("#/dashboard") ? "is-on" : ""}>
+                لوحة
               </a>
               <a href="#/settings" className={route.startsWith("#/settings") ? "is-on" : ""}>
                 الإعدادات
@@ -353,6 +354,14 @@ export function PilotApp() {
       </>
     );
   }
+  if (route.startsWith("#/dashboard"))
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <DashboardScreen clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
+      </>
+    );
   if (route.startsWith("#/settings"))
     return (
       <>

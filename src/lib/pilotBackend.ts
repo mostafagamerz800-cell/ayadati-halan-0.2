@@ -349,6 +349,15 @@ export const markPaidCash = (id: string, piastres: number) => {
 // ---- visit events: append-only, one document per fact ----
 export type VisitEventDoc = { type: 'arrived' | 'examined' | 'no_show' | 'dispute' | 'paid'; at: number; by: string; role: string; reason?: string; amountPiastres?: number };
 
+
+/** The events on one visit, oldest first. What happened is appended, never overwritten. */
+export async function visitEvents(clinicId:string,bookingId:string):Promise<{type:string;at:number;amountPiastres?:number;reason?:string}[]>{
+ try{
+  const snap=await getDocs(query(collection(db,`clinics/${clinicId}/bookings/${bookingId}/events`),limit(50)));
+  return snap.docs.map((d)=>d.data() as {type:string;at:number;amountPiastres?:number;reason?:string}).sort((a,b)=>a.at-b.at);
+ }catch{return [];}
+}
+
 export async function recordVisitEvent(
   bookingId: string,
   event: { type: VisitEventDoc['type']; reason?: string; amountPiastres?: number },

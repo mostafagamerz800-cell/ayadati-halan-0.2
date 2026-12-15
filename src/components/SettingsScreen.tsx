@@ -48,6 +48,11 @@ export function SettingsScreen({
             بيانات العيادة
           </a>
         )}
+        {staff && (
+          <a className="settings-link" href="#/notices">
+            الإعلانات
+          </a>
+        )}
         <a className="settings-link" href="#/messages">
           الرسائل
         </a>
