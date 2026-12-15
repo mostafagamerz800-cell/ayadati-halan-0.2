@@ -32,6 +32,10 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [address, setAddress] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
   const [priceEgp, setPriceEgp] = useState("");
+  const [openFrom, setOpenFrom] = useState("09:00");
+  const [openTo, setOpenTo] = useState("17:00");
+  const [slotMinutes, setSlotMinutes] = useState("20");
+  const [closedDays, setClosedDays] = useState<number[]>([]);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -66,6 +70,10 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       setAddress(loaded.address);
       setMapsUrl(loaded.mapsUrl);
       setPriceEgp(String(Math.round(Number((loaded as unknown as { pricePiastres?: number }).pricePiastres || 0) / 100)));
+      setOpenFrom(loaded.openFrom || "09:00");
+      setOpenTo(loaded.openTo || "17:00");
+      setSlotMinutes(String(loaded.slotMinutes || 20));
+      setClosedDays(Array.isArray(loaded.closedDays) ? loaded.closedDays : []);
     };
     void attempt();
     const unsubscribe = pilotSubscribe(() => {
@@ -80,7 +88,11 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || !profile) return;
-    const input = { name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom, pricePiastres: Number(priceEgp || "0") * 100 };
+    const input = {
+      name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom,
+      pricePiastres: Number(priceEgp || "0") * 100,
+      openFrom, openTo, slotMinutes: Number(slotMinutes), closedDays,
+    };
     const problem = clinicProfileError(input);
     if (problem) {
       setError(problem);
@@ -223,6 +235,45 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             onChange={(e) => setPriceEgp(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
             placeholder="مثال: 150"
           />
+        </div>
+        <label htmlFor="profile-open-from">ميعاد الفتح</label>
+        <div className="auth-input-wrap">
+          <input id="profile-open-from" type="time" value={openFrom} onChange={(e) => setOpenFrom(e.target.value)} />
+        </div>
+        <label htmlFor="profile-open-to">ميعاد القفل</label>
+        <div className="auth-input-wrap">
+          <input id="profile-open-to" type="time" value={openTo} onChange={(e) => setOpenTo(e.target.value)} />
+        </div>
+        <label htmlFor="profile-slot-minutes">مدة الكشف</label>
+        <div className="auth-input-wrap">
+          <select id="profile-slot-minutes" value={slotMinutes} onChange={(e) => setSlotMinutes(e.target.value)}>
+            {[5, 10, 15, 20].map((m) => (
+              <option key={m} value={String(m)}>
+                {m} دقيقة
+              </option>
+            ))}
+          </select>
+        </div>
+        <p className="auth-hint">أيام العمل: علّم الأيام اللي العيادة مقفولة فيها.</p>
+        <div className="clinic-week" role="group" aria-label="أيام الأسبوع">
+          {["الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"].map((label, day) => {
+            const closed = closedDays.includes(day);
+            return (
+              <button
+                key={label}
+                type="button"
+                id={"day-" + label}
+                aria-pressed={closed}
+                className={closed ? "clinic-day is-closed" : "clinic-day is-open"}
+                onClick={() =>
+                  setClosedDays((rows) => (rows.includes(day) ? rows.filter((d) => d !== day) : [...rows, day]))
+                }
+              >
+                {label}
+                <small>{closed ? "مقفول" : "شغّال"}</small>
+              </button>
+            );
+          })}
         </div>
         <label htmlFor="profile-address">عنوان العيادة</label>
         <div className="auth-input-wrap">

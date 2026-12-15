@@ -103,3 +103,10 @@ body{padding-bottom:72px}
 .settings-link:last-child{border-bottom:0}
 .settings-confirm p{margin:0 0 10px;font-weight:600}
 .settings-confirm-actions{display:flex;gap:10px;flex-wrap:wrap}
+
+.clinic-week{display:flex;flex-wrap:wrap;gap:8px;margin:6px 0 14px}
+.clinic-day{flex:1 1 84px;display:flex;flex-direction:column;align-items:center;gap:2px;padding:8px 6px;
+  border:1px solid rgba(0,0,0,.14);border-radius:12px;background:transparent;font:inherit;cursor:pointer}
+.clinic-day small{font-size:.7rem;opacity:.7}
+.clinic-day.is-open{background:rgba(16,120,80,.1);border-color:rgba(16,120,80,.4)}
+.clinic-day.is-closed{opacity:.75;text-decoration:line-through}

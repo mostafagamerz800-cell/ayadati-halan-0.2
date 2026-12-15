@@ -112,6 +112,8 @@ export type ClinicProfileInput = {
   slotMinutes?: number;
   openFrom?: string;
   openTo?: string;
+  /** Weekdays the clinic is closed, 0 = Sunday. Everything else is an open day. */
+  closedDays?: number[];
   /** Governorate code the clinic sits in, from Egypt's divisions. */
   governorate?: string;
   /** Markaz/qism code inside that governorate. */
@@ -132,6 +134,12 @@ export function clinicProfileError(input: ClinicProfileInput): string {
   if (input.address.trim().length > ADDRESS_MAX) return "العنوان أطول من اللازم.";
   if (!input.mapsUrl.trim()) return "حط لينك العيادة على خرائط جوجل.";
   if (normalizeMapsUrl(input.mapsUrl) === null) return "لينك الخرائط لازم يكون لينك خرائط جوجل بيبدأ بـ https.";
+  if (input.slotMinutes !== undefined && ![5, 10, 15, 20].includes(input.slotMinutes))
+    return "مدة الكشف لازم تكون 5 أو 10 أو 15 أو 20 دقيقة.";
+  if (input.openFrom && input.openTo && input.openFrom >= input.openTo)
+    return "ميعاد القفل لازم يكون بعد ميعاد الفتح.";
+  if (input.closedDays && input.closedDays.length >= 7)
+    return "العيادة لازم تفتح يوم واحد على الأقل في الأسبوع.";
   return "";
 }
 

@@ -175,6 +175,15 @@ const pad=(n:number)=>String(n).padStart(2,'0');
 export const slotIdFor=(d:Date)=>`${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
 export const slotLabel=(id:string)=>id.slice(11);
 export type Slot={id:string;at:number};
+/** The weekdays a clinic is closed on, from its own document. */
+export async function clinicClosedDays(targetClinicId?:string):Promise<number[]>{
+ const target=targetClinicId||clinicId;
+ try{
+  const snap=await getDoc(doc(db,`clinics/${target}`));
+  const rows=snap.exists()?(snap.data() as {closedDays?:unknown}).closedDays:null;
+  return Array.isArray(rows)?rows.filter((n):n is number=>typeof n==='number'&&n>=0&&n<=6):[];
+ }catch{return [];}
+}
 export async function clinicHours(targetClinicId?:string):Promise<{slotMinutes:number;openFrom:string;openTo:string}>{
  const target=targetClinicId||clinicId;
  try{
@@ -191,6 +200,10 @@ export async function availableSlots(date:string,targetClinicId?:string,doctorId
  const doctor=doctorId?await clinicDoctor(target,doctorId):null;
  const hours=doctor?{slotMinutes:doctor.slotMinutes,openFrom:doctor.openFrom,openTo:doctor.openTo}:await clinicHours(target);
  const {slotMinutes,openFrom,openTo}=hours;
+ // A weekday the clinic is closed on has no times at all, whatever the hours say.
+ const closed=new Set<number>(doctor&&Array.isArray((doctor as {closedDays?:number[]}).closedDays)?((doctor as {closedDays?:number[]}).closedDays as number[]):await clinicClosedDays(target));
+ const [yy,mm,dd]=date.split('-').map(Number);
+ if(closed.has(new Date(yy,mm-1,dd).getDay()))return [];
  const [fh,fm]=openFrom.split(':').map(Number);
  const [th,tm]=openTo.split(':').map(Number);
  const [y,m,d]=date.split('-').map(Number);
@@ -529,6 +542,7 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
   pricePiastres:Number(c.pricePiastres||0),
   openFrom:String(c.openFrom||'09:00'),
   openTo:String(c.openTo||'17:00'),
+  closedDays:Array.isArray(c.closedDays)?(c.closedDays as number[]).filter((n)=>typeof n==='number'):[],
   status:String(c.status||'active'),
   listed,
   emailVerified:!!auth.currentUser?.emailVerified,
@@ -561,6 +575,10 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   await setDoc(doc(db,`clinics/${input.id}`),{
    name,doctorName,phone,address,mapsUrl:maps,specialtyId:input.specialtyId,specialtyCustom,updatedAt:now,
    ...(typeof input.pricePiastres==='number'?{pricePiastres:Math.max(0,Math.round(input.pricePiastres))}:{}),
+   ...(typeof input.slotMinutes==='number'?{slotMinutes:input.slotMinutes}:{}),
+   ...(input.openFrom?{openFrom:input.openFrom}:{}),
+   ...(input.openTo?{openTo:input.openTo}:{}),
+   ...(Array.isArray(input.closedDays)?{closedDays:input.closedDays}:{}),
   },{merge:true});
   // The price a booking records lives on the doctor's document, which patients may read. A
   // doctor with no price of their own takes the clinic's, so every booking sees a real number.
@@ -570,6 +588,18 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
     const ownerDoctor=doc(db,`clinics/${input.id}/doctors/${user.uid}`);
     await setDoc(ownerDoctor,{pricePiastres:clinicPrice,updatedAt:now},{merge:true});
    }catch(e){console.warn('doctor price not saved:',e);}
+  }
+  // The schedule lives on the doctor's document as well: the slot picker reads that one.
+  if(typeof input.slotMinutes==='number'||input.openFrom||input.openTo||Array.isArray(input.closedDays)){
+   try{
+    await setDoc(doc(db,`clinics/${input.id}/doctors/${user.uid}`),{
+     ...(typeof input.slotMinutes==='number'?{slotMinutes:input.slotMinutes}:{}),
+     ...(input.openFrom?{openFrom:input.openFrom}:{}),
+     ...(input.openTo?{openTo:input.openTo}:{}),
+     ...(Array.isArray(input.closedDays)?{closedDays:input.closedDays}:{}),
+     updatedAt:now,
+    },{merge:true});
+   }catch(e){console.warn('doctor schedule not saved:',e);}
   }
   // The public card is a separate, verifiable step: it needs a confirmed email, which lives
   // in the token. Refresh the token first, so a doctor who just confirmed does not have to
