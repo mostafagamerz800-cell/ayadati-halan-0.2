@@ -8,7 +8,10 @@ are deployed to project `calm-plate-hkm2h`.
 Tests today: `qa/pilot/test-rules-v3.mjs` (94 assertions), `qa/pilot/probe-rules-gaps.mjs`
 (35 assertions, the invariants the rules must not break), `qa/pilot/test-audit-flow.mjs`
 (30 browser checks). The browser flow has **not** been re-run since the rules changes of
-14 Dec 2026; the rules and probe suites and `tsc --noEmit` have.
+14 Dec 2026; the rules and probe suites and `tsc --noEmit` have. `qa/pilot/probe-thread-rules.mjs`
+was updated for the booking gate on conversations but could not be run here: the Firestore
+emulator needs JDK 21 and this machine has Java 11, so the gate was proved with live REST probes
+and the app walk `qa/pilot/walk-chat-booking.mjs` instead.
 
 ## Blocking real patient data
 
