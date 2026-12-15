@@ -241,7 +241,12 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   // from the doctor's own document, which any signed-in account may read, and the month count
   // from a public counter that carries nothing else.
   const doctorSnap=await getDoc(doc(db,`${baseFor(target)}/doctors/${data.doctorId}`)).catch(()=>null);
-  const pricePiastres=Math.max(0,Math.round(doctorSnap&&doctorSnap.exists()?Number(doctorSnap.data().pricePiastres||0):0));
+  let pricePiastres=Math.max(0,Math.round(doctorSnap&&doctorSnap.exists()?Number(doctorSnap.data().pricePiastres||0):0));
+  if(!pricePiastres){
+    // The public card carries the clinic's price for a doctor who has none of their own.
+    const cardSnap=await getDoc(doc(db,`doctorDirectory/${target}__${data.doctorId}`)).catch(()=>null);
+    if(cardSnap&&cardSnap.exists())pricePiastres=Math.max(0,Math.round(Number(cardSnap.data().pricePiastres||0)));
+  }
   const counterRef=doc(db,`clinicCounters/${target}`);
   const counterSnap=await getDoc(counterRef).catch(()=>null);
   const counterData=counterSnap&&counterSnap.exists()?(counterSnap.data() as Record<string,unknown>):{};
@@ -521,6 +526,7 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
   specialtyId:String(c.specialtyId||''),
   specialtyCustom:String(c.specialtyCustom||''),
   slotMinutes:Number(c.slotMinutes||20),
+  pricePiastres:Number(c.pricePiastres||0),
   openFrom:String(c.openFrom||'09:00'),
   openTo:String(c.openTo||'17:00'),
   status:String(c.status||'active'),
@@ -561,13 +567,8 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   if(typeof input.pricePiastres==='number'){
    const clinicPrice=Math.max(0,Math.round(input.pricePiastres));
    try{
-    const doctors=await listClinicDoctors(input.id);
-    for(const d of doctors){
-     const own=Number((d as unknown as {pricePiastres?:number}).pricePiastres||0);
-     if(own!==clinicPrice){
-      await setDoc(doc(db,`clinics/${input.id}/doctors/${d.id}`),{pricePiastres:clinicPrice,updatedAt:now},{merge:true});
-     }
-    }
+    const ownerDoctor=doc(db,`clinics/${input.id}/doctors/${user.uid}`);
+    await setDoc(ownerDoctor,{pricePiastres:clinicPrice,updatedAt:now},{merge:true});
    }catch(e){console.warn('doctor price not saved:',e);}
   }
   // The public card is a separate, verifiable step: it needs a confirmed email, which lives
@@ -605,6 +606,8 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
      doctorName:doctor.name,specialtyId:doctor.specialtyId,specialtyCustom:doctor.specialtyCustom,
      clinicName:name,address,mapsUrl:maps,openFrom:doctor.openFrom,openTo:doctor.openTo,
      slotMinutes:doctor.slotMinutes,
+     // The effective price for this doctor: their own if they have one, otherwise the clinic's.
+     pricePiastres:Number((doctor as unknown as {pricePiastres?:number}).pricePiastres||0)||Number(c.pricePiastres||0),
     });
    }
    return {listed:true};

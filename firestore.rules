@@ -785,12 +785,14 @@ service cloud.firestore {
     match /doctorDirectory/{entryId} {
       function validEntry(d) {
         return d.keys().hasOnly(['id', 'doctorId', 'clinicId', 'doctorName', 'specialtyId', 'specialtyCustom',
-                                 'clinicName', 'address', 'mapsUrl', 'openFrom', 'openTo', 'slotMinutes', 'updatedAt'])
+                                 'clinicName', 'address', 'mapsUrl', 'openFrom', 'openTo', 'slotMinutes', 'updatedAt',
+                                 'pricePiastres'])
           && d.id == entryId
           && d.doctorId is string && d.doctorId.size() > 0 && d.doctorId.size() <= 128
           && d.clinicId is string && d.clinicId.size() > 0 && d.clinicId.size() <= 128
           && d.doctorName is string && d.doctorName.size() > 0 && d.doctorName.size() <= 100
           && d.clinicName is string && d.clinicName.size() <= 100
+          && (!('pricePiastres' in d) || (d.pricePiastres is int && d.pricePiastres >= 0 && d.pricePiastres <= 100000000))
           && (!('address' in d) || (d.address is string && d.address.size() <= 200))
           && (!('mapsUrl' in d) || d.mapsUrl == '' || mapsUrlOk(d.mapsUrl))
           && d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')

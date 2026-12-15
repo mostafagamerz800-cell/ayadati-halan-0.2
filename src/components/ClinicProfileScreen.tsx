@@ -30,6 +30,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [specialtyCustom, setSpecialtyCustom] = useState("");
   const [address, setAddress] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
+  const [priceEgp, setPriceEgp] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -56,6 +57,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       setSpecialtyCustom(loaded.specialtyCustom);
       setAddress(loaded.address);
       setMapsUrl(loaded.mapsUrl);
+      setPriceEgp(String(Math.round(Number((loaded as unknown as { pricePiastres?: number }).pricePiastres || 0) / 100)));
     };
     void attempt();
     const unsubscribe = pilotSubscribe(() => {
@@ -70,7 +72,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const submit = async (event: React.FormEvent) => {
     event.preventDefault();
     if (busy || !profile) return;
-    const input = { name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom };
+    const input = { name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom, pricePiastres: Number(priceEgp || "0") * 100 };
     const problem = clinicProfileError(input);
     if (problem) {
       setError(problem);
@@ -167,6 +169,16 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             </div>
           </>
         )}
+        <label htmlFor="profile-price">سعر الكشف (جنيه)</label>
+        <div className="auth-input-wrap">
+          <input
+            id="profile-price"
+            inputMode="numeric"
+            value={priceEgp}
+            onChange={(e) => setPriceEgp(e.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
+            placeholder="مثال: 150"
+          />
+        </div>
         <label htmlFor="profile-address">عنوان العيادة</label>
         <div className="auth-input-wrap">
           <input
