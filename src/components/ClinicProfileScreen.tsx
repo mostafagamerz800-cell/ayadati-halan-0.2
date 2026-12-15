@@ -12,6 +12,7 @@ import {
   normalizeMapsUrl,
   specialtyLabel,
 } from "../lib/clinicProfile";
+import { EGYPT_GOVERNORATES } from "../lib/egyptLocations";
 import { loadClinicProfile, pilotClinicId, pilotSubscribe, saveClinicProfile, type LoadedClinicProfile } from "../lib/pilotBackend";
 import { clinicBookingPatients, priceBroadcastSent, sendPriceBroadcast } from "../lib/threads";
 import "./pilot.css";
@@ -36,6 +37,8 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [openTo, setOpenTo] = useState("17:00");
   const [slotMinutes, setSlotMinutes] = useState("20");
   const [closedDays, setClosedDays] = useState<number[]>([]);
+  const [governorate, setGovernorate] = useState("");
+  const [center, setCenter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
@@ -74,6 +77,8 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       setOpenTo(loaded.openTo || "17:00");
       setSlotMinutes(String(loaded.slotMinutes || 20));
       setClosedDays(Array.isArray(loaded.closedDays) ? loaded.closedDays : []);
+      setGovernorate(loaded.governorate || "");
+      setCenter(loaded.center || "");
     };
     void attempt();
     const unsubscribe = pilotSubscribe(() => {
@@ -91,7 +96,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
     const input = {
       name, doctorName, phone, address, mapsUrl, specialtyId, specialtyCustom,
       pricePiastres: Number(priceEgp || "0") * 100,
-      openFrom, openTo, slotMinutes: Number(slotMinutes), closedDays,
+      openFrom, openTo, slotMinutes: Number(slotMinutes), closedDays, governorate, center,
     };
     const problem = clinicProfileError(input);
     if (problem) {
@@ -275,6 +280,40 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             );
           })}
         </div>
+        <label htmlFor="profile-governorate">المحافظة</label>
+        <div className="auth-input-wrap">
+          <select
+            id="profile-governorate"
+            value={governorate}
+            onChange={(e) => {
+              setGovernorate(e.target.value);
+              setCenter("");
+            }}
+          >
+            <option value="">اختار المحافظة</option>
+            {EGYPT_GOVERNORATES.map((gov) => (
+              <option key={gov.id} value={gov.id}>
+                {gov.name}
+              </option>
+            ))}
+          </select>
+        </div>
+        {governorate && (
+          <>
+            <label htmlFor="profile-center">المركز / القسم</label>
+            <div className="auth-input-wrap">
+              <select id="profile-center" value={center} onChange={(e) => setCenter(e.target.value)}>
+                <option value="">اختار المركز</option>
+                {(EGYPT_GOVERNORATES.find((g) => g.id === governorate)?.centers || []).map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <p className="auth-hint">المكان ده هو اللي بيحدد ترتيب عيادتك في القايمة للمرضى القريبين.</p>
+          </>
+        )}
         <label htmlFor="profile-address">عنوان العيادة</label>
         <div className="auth-input-wrap">
           <input

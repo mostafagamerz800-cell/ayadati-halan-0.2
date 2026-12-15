@@ -563,6 +563,8 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
   openFrom:String(c.openFrom||'09:00'),
   openTo:String(c.openTo||'17:00'),
   closedDays:Array.isArray(c.closedDays)?(c.closedDays as number[]).filter((n)=>typeof n==='number'):[],
+  governorate:String(c.governorate||''),
+  center:String(c.center||''),
   status:String(c.status||'active'),
   listed,
   emailVerified:!!auth.currentUser?.emailVerified,
@@ -599,6 +601,8 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
    ...(input.openFrom?{openFrom:input.openFrom}:{}),
    ...(input.openTo?{openTo:input.openTo}:{}),
    ...(Array.isArray(input.closedDays)?{closedDays:input.closedDays}:{}),
+   ...(input.governorate?{governorate:input.governorate}:{}),
+   ...(input.center?{center:input.center}:{}),
   },{merge:true});
   // The price a booking records lives on the doctor's document, which patients may read. A
   // doctor with no price of their own takes the clinic's, so every booking sees a real number.
