@@ -16,6 +16,7 @@ import { MessagesScreen } from "./MessagesScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { DashboardScreen } from "./DashboardScreen";
 import { LandingScreen } from "./LandingScreen";
+import { LoadingScreen } from "./LoadingScreen";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -220,9 +221,7 @@ export function PilotApp() {
       <>
         <ThemeToggle />
         {chrome}
-        <main className="portal-session-status" dir="rtl">
-          <p role="status">جاري التحقق من الحساب والصلاحيات...</p>
-        </main>
+        <LoadingScreen />
       </>
     );
   // A staff account with no clinic must not be shown the pilot clinic as if it were theirs.
