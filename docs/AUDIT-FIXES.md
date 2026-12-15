@@ -46,7 +46,7 @@ and the app walk `qa/pilot/walk-chat-booking.mjs` instead.
 | # | Item | Status |
 |---|------|--------|
 | 18 | What a visitor records before signup is thrown away | Done on one device; it does not follow the person to another device. |
-| 19 | Device-local data that looks like account data | Not started. Billing numbers, reminder templates and the demo queue are still in localStorage. |
+| 19 | Device-local data that looks like account data | Partly done: the notification feed moved off localStorage on 15 Dec 2026 and now lives at `users/{uid}/notices` (rules: only that account reads, writes or clears it), so the bell follows the person to another device. Proved by signing in on a fresh browser with empty device storage and seeing the unread badge. Still on the device: billing numbers, reminder templates and the demo queue. |
 | 20 | Two devices on one clinic is safe, but expensive | Not started. The subscription still watches the whole clinic collection. |
 | 21 | Phone layouts are untested for the staff portals | Partly done. The clinic profile screen and the signup form are checked at 390 and 1280; the staff portals are still desktop-only. |
 
