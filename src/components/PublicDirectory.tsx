@@ -17,6 +17,7 @@ import {
 } from "../lib/pilotBackend";
 import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
+import { ensureMyThread } from "../lib/threads";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
 import "./clinic.css";
@@ -274,9 +275,20 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   </p>
                   <p className="field-hint">
                     {ar
-                      ? "العيادة هي اللي تأكد الموعد. مش موعد مؤكد لحد ما العيادة توافق."
-                      : "The clinic confirms it. It is not a confirmed appointment until the clinic accepts it."}
+                      ? "الموعد مؤكد، ورقم دورك ظاهر في بوابة المريض. لو عندك سؤال، كلّم العيادة من هنا."
+                      : "The appointment is confirmed and your turn number is in your portal. If you have a question, message the clinic from here."}
                   </p>
+                  <button
+                    type="button"
+                    className="clinic-button primary"
+                    id="talk-after-booking"
+                    onClick={async () => {
+                      await ensureMyThread(open.id, name);
+                      window.location.hash = "#/messages";
+                    }}
+                  >
+                    {ar ? "كلّم العيادة" : "Message the clinic"}
+                  </button>
                 </div>
               ) : (
                 <div className="directory-booking">
