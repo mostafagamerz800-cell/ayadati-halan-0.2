@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Home, User, Settings, Menu, X, CalendarDays, MessageCircle, Star, Stethoscope, Megaphone, ClipboardList } from "lucide-react";
+import { Home, User, Settings, Menu, X, CalendarDays, MessageCircle, Star, Stethoscope, Megaphone, ClipboardList, LogOut } from "lucide-react";
 import "./pilot.css";
 
 type Item = { href: string; label: string; icon: React.ReactNode };
@@ -8,7 +8,7 @@ type Item = { href: string; label: string; icon: React.ReactNode };
  * The app's navigation: a translucent pill in the brand's own colours with the three places
  * people go constantly, and a three-line menu on the side for everything else.
  */
-export function BottomNav({ role, route }: { role: string; route: string }) {
+export function BottomNav({ role, route, onSignOut }: { role: string; route: string; onSignOut: () => void }) {
   const [open, setOpen] = useState(false);
   const staff = role === "doctor" || role === "receptionist";
 
@@ -76,6 +76,18 @@ export function BottomNav({ role, route }: { role: string; route: string }) {
                 <span>{item.label}</span>
               </a>
             ))}
+            <button
+              className="app-sheet-link app-sheet-signout"
+              type="button"
+              id="menu-signout"
+              onClick={() => {
+                setOpen(false);
+                onSignOut();
+              }}
+            >
+              <LogOut size={18} />
+              <span>تسجيل الخروج</span>
+            </button>
           </div>
         </div>
       )}

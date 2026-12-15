@@ -352,6 +352,16 @@ export type VisitEventDoc = { type: 'arrived' | 'examined' | 'no_show' | 'disput
 
 
 /** The events on one visit, oldest first. What happened is appended, never overwritten. */
+/** Whether this patient has ever booked at this clinic: the gate on talking to it. */
+export async function hasBookedAt(clinicId:string,uid:string):Promise<{booked:boolean;name:string}>{
+ if(!clinicId||!uid)return {booked:false,name:''};
+ try{
+  const snap=await getDocs(query(collection(db,`clinics/${clinicId}/bookings`),where('createdBy','==',uid),limit(1)));
+  const row=snap.docs[0]?.data() as {name?:string}|undefined;
+  return {booked:!!snap.docs.length,name:String(row?.name||'')};
+ }catch{return {booked:false,name:''};}
+}
+
 export async function visitEvents(clinicId:string,bookingId:string):Promise<{type:string;at:number;amountPiastres?:number;reason?:string}[]>{
  try{
   const snap=await getDocs(query(collection(db,`clinics/${clinicId}/bookings/${bookingId}/events`),limit(50)));

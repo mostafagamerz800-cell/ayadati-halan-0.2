@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { ArrowLeft, ArrowRight, MapPin, Phone, Search, Stethoscope } from "lucide-react";
+import { ArrowLeft, ArrowRight, MapPin, Phone, Search, Stethoscope, MessageCircle } from "lucide-react";
 import { onAuthStateChanged } from "firebase/auth";
 import { auth } from "../lib/firebase";
 import {
@@ -9,6 +9,7 @@ import {
   listDirectory,
   listDoctorDirectory,
   listClinicDoctors,
+  hasBookedAt,
   type ClinicDoctor,
   readBookingDraft,
   saveBookingDraft,
@@ -62,6 +63,8 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [placeNote, setPlaceNote] = useState("");
   const [ratings, setRatings] = useState<Record<string, { average: number; count: number }>>({});
   const [minStars, setMinStars] = useState("all");
+  // Talking to a clinic needs a booking with it, so the button only exists for a patient who has one.
+  const [chat, setChat] = useState<{ allowed: boolean; name: string }>({ allowed: false, name: "" });
   const ar = lang === "ar";
   const Arrow = ar ? ArrowLeft : ArrowRight;
   // Cards are doctors now, so the page opens by the clinic the card belongs to.
@@ -184,6 +187,20 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     }
   };
 
+  useEffect(() => {
+    if (!open || !uid) {
+      setChat({ allowed: false, name: "" });
+      return;
+    }
+    let live = true;
+    void hasBookedAt(open.id, uid).then((row) => {
+      if (live) setChat({ allowed: row.booked, name: row.name });
+    });
+    return () => {
+      live = false;
+    };
+  }, [open?.id, uid]);
+
   const load = () => {
     setError("");
     setEntries(null);
@@ -294,6 +311,21 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               <Arrow size={18} />
               {ar ? "كل العيادات" : "All clinics"}
             </button>
+            {chat.allowed && (
+              <button
+                className="clinic-chat-fab"
+                type="button"
+                id="clinic-chat"
+                aria-label={ar ? "كلّم العيادة" : "Message the clinic"}
+                onClick={async () => {
+                  await ensureMyThread(open.id, chat.name);
+                  window.location.hash = "#/messages";
+                }}
+              >
+                <MessageCircle size={20} />
+                <span>{ar ? "كلّم العيادة" : "Message"}</span>
+              </button>
+            )}
             <article className="directory-clinic-page">
               <span className="icon-tile">
                 <Stethoscope />

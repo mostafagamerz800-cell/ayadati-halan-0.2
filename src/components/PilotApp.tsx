@@ -204,7 +204,7 @@ export function PilotApp() {
       {currentUser && !showingAuthForm && (
         // The app's own navigation, inside the frame at the bottom of the screen, the way a
         // phone app keeps its tabs. Nothing floats above the header.
-        <BottomNav role={pilotRole()} route={route} />
+        <BottomNav role={pilotRole()} route={route} onSignOut={confirmLeave} />
       )}
       <ConfirmBar />
       {error && (!showingAuthForm || loading) && (
@@ -373,7 +373,7 @@ export function PilotApp() {
       <>
         <ThemeToggle />
         {chrome}
-        <SettingsScreen role={pilotRole()} onBack={() => go("#/portals")} onSignOut={confirmLeave} />
+        <SettingsScreen role={pilotRole()} onBack={() => go("#/portals")} />
       </>
     );
   if (route.startsWith("#/messages")) {

@@ -1,3 +1,4 @@
+import logo from "../assets/brand/logo-mark-320.png";
 import { useEffect, useState, type ReactNode } from "react";
 import { ensureMyThread } from "../lib/threads";
 import { askConfirm } from "../lib/confirm";
@@ -297,20 +298,17 @@ function Frame({
       data-portal={role}
     >
       <header className="portal-header">
-        <div className="portal-brand">
-          <HeartPulse />
+        {/* The mark is the way home: pressing it takes you to the main page. */}
+        <a className="portal-brand" href={role === "patient" ? "#/directory" : "#/doctor"} aria-label="الصفحة الرئيسية">
+          <img src={logo} alt="" width={30} height={34} aria-hidden="true" />
           <div>
             عيادتي حالا<small>{pilotClinicName() || "عيادتي"}</small>
           </div>
-        </div>
+        </a>
         <div className="portal-header-actions">
           <button aria-label="واجهة العيادة" onClick={onClinic}>
             <CalendarDays size={16} />
             <span>واجهة العيادة</span>
-          </button>
-          <button aria-label="تسجيل الخروج" onClick={onLogout}>
-            <LogOut size={16} />
-            <span>تسجيل الخروج</span>
           </button>
           <ThemeToggle inline />
         </div>

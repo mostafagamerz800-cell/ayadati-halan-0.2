@@ -1,4 +1,3 @@
-import { useState } from "react";
 import { useAuth } from "../context/AuthContext";
 import "./pilot.css";
 
@@ -9,14 +8,11 @@ import "./pilot.css";
 export function SettingsScreen({
   role,
   onBack,
-  onSignOut,
 }: {
   role: string;
   onBack: () => void;
-  onSignOut: () => void;
 }) {
   const { currentUser } = useAuth();
-  const [confirming, setConfirming] = useState(false);
   const staff = role === "doctor" || role === "receptionist";
 
   return (
@@ -61,26 +57,6 @@ export function SettingsScreen({
         </a>
       </section>
 
-      <section className="settings-block">
-        <h2>الخروج</h2>
-        {confirming ? (
-          <div className="settings-confirm" id="signout-confirm" role="alertdialog">
-            <p>متأكد إنك عايز تخرج من الحساب؟</p>
-            <div className="settings-confirm-actions">
-              <button className="portal-button" type="button" id="signout-yes" onClick={onSignOut}>
-                أيوه، اخرج
-              </button>
-              <button className="portal-button" type="button" onClick={() => setConfirming(false)}>
-                لأ، خليك
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button className="portal-button" type="button" id="signout-ask" onClick={() => setConfirming(true)}>
-            تسجيل الخروج
-          </button>
-        )}
-      </section>
     </main>
   );
 }
