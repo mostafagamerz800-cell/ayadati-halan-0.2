@@ -586,9 +586,13 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
           {entries !== null && !error && entries.length === 0 && (
             <div className="directory-empty">
               <p>
-                {ar
-                  ? "مفيش عيادات منشورة لحد دلوقتي. العيادة بتظهر هنا بعد ما صاحبها يحفظ بياناتها ويأكد الإيميل."
-                  : "No clinics are listed yet. A clinic appears here once its owner saves the profile and confirms the email."}
+                {!navigator.onLine
+                  ? ar
+                    ? "مفيش اتصال بالإنترنت. القايمة بتتحمّل من السيرفر، جرّب تاني لما الاتصال يرجع."
+                    : "No connection. The list comes from the server; try again when you are back online."
+                  : ar
+                    ? "مفيش عيادات ظاهرة دلوقتي. لو الإنترنت عندك شغال، حدّث الصفحة وجرّب تاني."
+                    : "No clinics are showing right now. If your connection is fine, refresh and try again."}
               </p>
             </div>
           )}

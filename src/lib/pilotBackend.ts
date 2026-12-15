@@ -113,6 +113,8 @@ const emit=()=>listeners.forEach(f=>f());
 export const pilotBookings=()=>[...cache];
 export const pilotRole=()=>role;
 export const pilotError=()=>error;
+/** Put a failure where the screen shows it, from any action that could not be saved. */
+export function reportError(message:string){error=message||'التغيير ما اتحفظش.';emit();}
 export const pilotReady=()=>ready;
 export const pilotPendingWrites=()=>pendingWrites;
 export const pilotSubscribe=(f:()=>void)=>{listeners.add(f);return ()=>{listeners.delete(f);}};
@@ -144,8 +146,33 @@ export async function loadPilotRole(uid:string){
 export async function loadIsAdmin(uid:string):Promise<boolean>{
  try{return (await getDoc(doc(db,`admins/${uid}`))).exists();}catch{return false;}
 }
+
+/** No connection at all: say it at once instead of queueing a write that may never land. */
+const NO_LINE = 'مفيش اتصال بالإنترنت. الحركة مش محفوظة، جرّب تاني لما الاتصال يرجع.';
+function requireLine(): void {
+  if (typeof navigator !== 'undefined' && navigator.onLine === false) throw Error(NO_LINE);
+}
+
+/** A network that never answers must not leave someone staring at "saving" forever. */
+const WITH_TIMEOUT_MS = 12000;
+function withTimeout<T>(work: Promise<T>, message: string): Promise<T> {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error(message)), WITH_TIMEOUT_MS);
+    work.then(
+      (value) => {
+        clearTimeout(timer);
+        resolve(value);
+      },
+      (err) => {
+        clearTimeout(timer);
+        reject(err);
+      },
+    );
+  });
+}
+
 export async function pilotAction<T>(fn:()=>Promise<T>):Promise<T>{
- const current=generation;error='';emit();try{return await fn();}catch(e){if(current===generation){error='التغيير ما اتحفظش. حدّث الصفحة وراجع الحالة، وبعدين حاول تاني لو لسه محتاج. مفيش تأكيد نجاح قبل الحفظ.';emit();}throw e;}
+ const current=generation;error='';emit();try{return await withTimeout(fn(),'الطلب مش وصلك للسيرفر. التغيير مش محفوظ، جرّب تاني لما الشبكة ترجع.');}catch(e){if(current===generation){error='التغيير ما اتحفظش. حدّث الصفحة وراجع الحالة، وبعدين حاول تاني لو لسه محتاج. مفيش تأكيد نجاح قبل الحفظ.';emit();}throw e;}
 }
 if(PILOT) onAuthStateChanged(auth,async user=>{
  const current=++generation;stop();cache=[];role='patient';error='';ready=false;pendingWrites=false;emit();
@@ -392,8 +419,10 @@ export async function recordVisitEvent(
     paid: ['تحصيل نقدي', 'تم تسجيل تحصيل نقدي على الزيارة.'],
   };
   const eventRef = doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`);
+  const offline = 'الطلب مش وصلك للسيرفر. الحركة مش محفوظة، جرّب تاني لما الشبكة ترجع.';
+  requireLine();
   if (event.type !== 'examined') {
-    await setDoc(eventRef, payload);
+    await withTimeout(setDoc(eventRef, payload), offline);
     pushNotice('visit', labels[event.type]?.[0] || 'زيارة', labels[event.type]?.[1] || 'تم تسجيل حركة على الزيارة.');
     return;
   }
@@ -415,7 +444,7 @@ export async function recordVisitEvent(
     to: status,
     turn: Number(row.turn || 0) || null,
   });
-  await batch.commit();
+  await withTimeout(batch.commit(), offline);
   pushNotice('visit', labels[event.type]?.[0] || 'زيارة', labels[event.type]?.[1] || 'تم تسجيل حركة على الزيارة.');
 }
 
@@ -794,7 +823,7 @@ export type DoctorEntry = {
 
 /** The public list: one card per doctor, not per clinic. */
 export async function listDoctorDirectory(): Promise<DoctorEntry[]> {
-  const snap = await getDocs(collection(db, 'doctorDirectory'));
+  const snap = await withTimeout(getDocs(collection(db, 'doctorDirectory')), 'الدليل مش راضي يفتح دلوقتي. جرّب تاني بعد شوية.');
   return snap.docs.map((d) => d.data() as DoctorEntry).filter((d) => d && d.doctorName);
 }
 

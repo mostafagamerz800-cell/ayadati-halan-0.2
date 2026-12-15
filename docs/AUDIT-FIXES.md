@@ -1,7 +1,9 @@
 # Audit fixes: what is done, half done, and not started
 
-Branch `audit-fixes`. Nothing here is pushed, deployed or live. Rules are tested against the
-Firestore emulator; the screens are walked in a headless browser against the emulator.
+Branch `audit-fixes`. This file is the audit list; the state of each item below was re-checked
+against the **live** preview and the **live** rules on 15 Dec 2026, and the rows say so where it
+matters. The preview is at https://mostafagamerz800-cell.github.io/ayadati-preview/ and its rules
+are deployed to project `calm-plate-hkm2h`.
 
 Tests today: `qa/pilot/test-rules-v3.mjs` (94 assertions), `qa/pilot/probe-rules-gaps.mjs`
 (35 assertions, the invariants the rules must not break), `qa/pilot/test-audit-flow.mjs`
@@ -12,8 +14,8 @@ Tests today: `qa/pilot/test-rules-v3.mjs` (94 assertions), `qa/pilot/probe-rules
 
 | # | Item | Status | Where |
 |---|------|--------|-------|
-| 1 | Two accounts can read every clinic | **Mitigated, not closed.** No blanket admin read, and admin is a document rather than a hardcoded uid. But an admin can still read bookings, and patient phone numbers, in any clinic. That is a decision for him, not a rule tweak. | `firestore.rules` |
-| 2 | Nobody can tell who changed a booking | Done. `lastActor` is the caller, every change appends an append-only history entry in the same write, and the entry's `from` and role are now checked against the booking and the membership instead of being taken from the payload. | `firestore.rules` |
+| 1 | Two accounts can read every clinic | **Closed for the service accounts, proved on the live rules (15 Dec 2026).** A service account (`serviceAccounts/{uid}`) can no longer read any clinic document, any booking, or any patient contact card: all refused with 403; it can only touch the `alerts` queue. What remains is the admin role, which is a document rather than a hardcoded uid and can read across clinics by design; that is the owner's decision to keep or remove. | `firestore.rules` |
+| 2 | Nobody can tell who changed a booking | **Done, re-proved on the live rules (15 Dec 2026).** `lastActor` is the caller, every change appends an append-only history entry in the same write, and the entry's `from` and role are checked against the booking and the membership instead of the payload. A status change written without its history entry is refused (403). The examined stamp added for ratings is written in the same batch and attributed the same way. | `firestore.rules`, `pilotBackend.ts` |
 | 3 | Nothing can be deleted, archived or exported | Not started. Needs a Cloud Function plus Blaze. | parked |
 | 4 | No backups, no staging, no alerting | Not started. Money and console work. | parked |
 | 5 | Nothing stops a scripted client | Not started. App Check with reCAPTCHA v3 is free but has to be enabled in the console and wired into the build. | parked |

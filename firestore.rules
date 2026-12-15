@@ -353,7 +353,8 @@ service cloud.firestore {
 
     // ---------- bookings ----------
     match /clinics/{c}/bookings/{id} {
-      allow get, list: if signed() && (resource.data.createdBy == request.auth.uid || staff(c) || isAdmin());
+      // An admin runs the clinic list, not the patients: no admin read on bookings.
+      allow get, list: if signed() && (resource.data.createdBy == request.auth.uid || staff(c));
 
       // A patient books a real slot: booking, slot lock, contact card and alert item
       // are written in one batch, and each one is checked against the others.
@@ -443,7 +444,7 @@ service cloud.firestore {
     // visit is the newest events rather than an edit of the booking, and nothing can be deleted.
     match /clinics/{c}/bookings/{b}/events/{eventId} {
       allow get, list: if signed()
-        && (staff(c) || isAdmin() || get(bookingPath(c, b)).data.createdBy == request.auth.uid);
+        && (staff(c) || get(bookingPath(c, b)).data.createdBy == request.auth.uid);
       allow create: if signed()
         && request.resource.data.keys().hasOnly(['type', 'at', 'by', 'role', 'reason', 'amountPiastres'])
         && request.resource.data.keys().hasAll(['type', 'at', 'by', 'role'])

@@ -50,6 +50,7 @@ import {
   callPilot,
   finishPilot,
   recordVisitEvent,
+  reportError,
   updatePilotBooking,
   cancelPilotBooking,
   loadIsAdmin,
@@ -175,8 +176,10 @@ export function PilotApp() {
     setBusy(true);
     try {
       await action();
-    } catch {
-      /* PilotNotice shows the saved-state error. */
+    } catch (e) {
+      // A write that could not reach the server says so where the screen shows errors, instead
+      // of leaving the button spinning and the person guessing.
+      reportError(e instanceof Error ? e.message : "التغيير ما اتحفظش. جرّب تاني.");
     } finally {
       if (operation.current.epoch === epoch) {
         operation.current.busy = false;

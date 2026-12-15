@@ -10,6 +10,8 @@ const ratingsPath = (clinicId: string) => `clinics/${clinicId}/ratings`;
 export async function rateVisit(clinicId: string, bookingId: string, doctorId: string, stars: number, note = ""): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw Error("Sign in first");
+  if (typeof navigator !== "undefined" && navigator.onLine === false)
+    throw Error("مفيش اتصال بالإنترنت. التقييم مش محفوظ، جرّب تاني لما الاتصال يرجع.");
   await setDoc(doc(db, `${ratingsPath(clinicId)}/${bookingId}`), {
     bookingId,
     clinicId,
