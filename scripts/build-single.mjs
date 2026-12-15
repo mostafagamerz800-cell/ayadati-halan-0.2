@@ -26,6 +26,19 @@ html = html.replace(/<script([^>]*)src="([^"]+)"([^>]*)><\/script>/g, (m, a, src
   const code = readFileSync('dist/' + src.replace(/^\//, ''), 'utf8');
   return `<script${a}${b}>${code}</script>`;
 });
+
+// Icons are copied out of the bundle by the build, so they are turned into data URIs here:
+// the whole point of this build is one file that works on its own.
+html = html.replace(/<link([^>]*rel="(?:icon|apple-touch-icon)"[^>]*)href="([^"]+)"([^>]*)>/g, (m, before, href, after) => {
+  const rel = href.replace(/^\//, "");
+  try {
+    const bytes = readFileSync("dist/" + rel);
+    const type = rel.endsWith(".png") ? "image/png" : "image/x-icon";
+    return `<link${before}href="data:${type};base64,${bytes.toString("base64")}"${after}>`;
+  } catch {
+    return m;
+  }
+});
 writeFileSync(OUT, html);
 const left = [...html.matchAll(/(?:src|href)="([^"]*\.(?:js|css|woff2?|ttf|png|svg))"/g)].map((m) => m[1]);
 console.log('single file bytes:', readFileSync(OUT).length, '| leftover refs:', left.length, left.slice(0, 4));

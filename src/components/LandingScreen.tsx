@@ -1,4 +1,5 @@
 import { Stethoscope, CalendarCheck, MessageCircle } from "lucide-react";
+import logo from "../assets/brand/logo-full-720.png";
 import "./pilot.css";
 
 /**
@@ -9,7 +10,7 @@ export function LandingScreen({ onBook, onRegister, onSignIn }: { onBook: () => 
   return (
     <main className="landing" dir="rtl" lang="ar" id="landing-screen">
       <header className="landing-hero">
-        <span className="eyebrow">عيادتي حالًا</span>
+        <img className="landing-logo" src={logo} alt="عيادتي حالًا — Ayadati Halan" />
         <h1>احجز مع الدكتور، واعرف دورك.</h1>
         <p>
           دكاترة العيادات المسجّلة، مواعيد حقيقية بتتحفظ في نفس اللحظة، ورقم دورك بيوصلك على طول من غير

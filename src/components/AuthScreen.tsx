@@ -1,3 +1,4 @@
+import logo from "../assets/brand/logo-mark-320.png";
 import {PILOT} from '../lib/pilotBackend';
 import {takeSignupIntent} from '../lib/authIntent';
 import {EGYPT_GOVERNORATES, governorateOf} from '../lib/egyptLocations';
@@ -151,7 +152,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     <main className="polish-auth" dir="rtl" lang="ar">
       <header className="auth-topbar">
         <div className="auth-wordmark">
-          <span className="auth-mark"><HeartPulse size={24} /></span>
+          <img className="auth-mark" src={logo} alt="" width={34} height={39} aria-hidden="true" />
           <span>عيادتي حالا<small lang="en" dir="ltr">AYADATI HALAN</small></span>
         </div>
         {onPreviewClinic && <button type="button" className="auth-text-button" onClick={onPreviewClinic}>استكشف العيادة <ArrowRight size={16} /></button>}

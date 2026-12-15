@@ -204,3 +204,8 @@ body{padding-bottom:96px}
 .notify-item.is-money .notify-icon{background:rgba(174,135,53,.16);color:#8a6a20}
 .notify-item.is-visit .notify-icon{background:rgba(18,165,148,.16);color:#0d7a6d}
 .notify-item.is-rating .notify-icon{background:rgba(174,135,53,.18);color:#8a6a20}
+
+.loading-logo{width:110px;height:auto;animation:logo-breathe 1.9s ease-in-out infinite}
+@keyframes logo-breathe{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1.02)}}
+@media (prefers-reduced-motion: reduce){.loading-logo{animation:none;opacity:1}}
+.landing-logo{width:min(74vw,300px);height:auto;margin-bottom:6px}
