@@ -169,13 +169,35 @@ export function PilotApp() {
     <>
       <PilotNotice />
       {currentUser && !showingAuthForm && (
-        <div className="pilot-messages-bar" dir="rtl">
-          {/* A patient needs one visible way into the directory; it used to be reachable by URL only. */}
-          {pilotRole() === "patient" && <a href="#/directory">احجز مع دكتور</a>}
-          <a href="#/messages">الرسائل</a>
-          <a href="#/feedback">رأيك</a>
-          {(pilotRole() === "doctor" || pilotRole() === "receptionist") && <a href="#/notices">الإعلانات</a>}
-        </div>
+        // The app's own navigation, inside the frame at the bottom of the screen, the way a
+        // phone app keeps its tabs. Nothing floats above the header.
+        <nav className="app-bottom-bar" dir="rtl" aria-label="التنقل">
+          {pilotRole() === "patient" ? (
+            <>
+              <a href="#/directory" className={route.startsWith("#/directory") ? "is-on" : ""}>
+                احجز مع دكتور
+              </a>
+              <a href="#/messages" className={route.startsWith("#/messages") ? "is-on" : ""}>
+                الرسائل
+              </a>
+              <a href="#/feedback" className={route.startsWith("#/feedback") ? "is-on" : ""}>
+                رأيك
+              </a>
+            </>
+          ) : (
+            <>
+              <a href="#/doctor" className={route.startsWith("#/doctor") ? "is-on" : ""}>
+                الطابور
+              </a>
+              <a href="#/messages" className={route.startsWith("#/messages") ? "is-on" : ""}>
+                الرسائل
+              </a>
+              <a href="#/notices" className={route.startsWith("#/notices") ? "is-on" : ""}>
+                الإعلانات
+              </a>
+            </>
+          )}
+        </nav>
       )}
       {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
