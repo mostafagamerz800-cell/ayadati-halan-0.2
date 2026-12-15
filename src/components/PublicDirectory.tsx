@@ -18,6 +18,7 @@ import {
 import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
 import { distanceKm, placePoint } from "../lib/egyptLocations";
+import { clinicRatingAverages } from "../lib/ratings";
 import { ensureMyThread } from "../lib/threads";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
@@ -58,6 +59,8 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [openNow, setOpenNow] = useState(false);
   const [myPoint, setMyPoint] = useState<{ lat: number; lon: number } | null>(null);
   const [placeNote, setPlaceNote] = useState("");
+  const [ratings, setRatings] = useState<Record<string, { average: number; count: number }>>({});
+  const [minStars, setMinStars] = useState("all");
   const ar = lang === "ar";
   const Arrow = ar ? ArrowLeft : ArrowRight;
   // Cards are doctors now, so the page opens by the clinic the card belongs to.
@@ -214,6 +217,18 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   };
   useEffect(load, []);
 
+  useEffect(() => {
+    const ids = (entries || []).map((entry) => entry.id);
+    if (!ids.length) return;
+    let live = true;
+    void clinicRatingAverages(ids).then((rows) => {
+      if (live) setRatings(rows);
+    });
+    return () => {
+      live = false;
+    };
+  }, [entries]);
+
 
   const specialties = useMemo(() => {
     const seen = new Map<string, string>();
@@ -246,6 +261,10 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       const label = specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang);
       if (specialty !== "all" && label !== specialty) return false;
       if (openNow && !isOpenNow(entry)) return false;
+      if (minStars !== "all") {
+        const row = ratings[entry.id];
+        if (!row || row.count === 0 || row.average < Number(minStars)) return false;
+      }
       if (!needle) return true;
       return [entry.name, label, entry.address].some((value) => value.toLowerCase().includes(needle));
     });
@@ -262,7 +281,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       if (db === null) return -1;
       return da - db;
     });
-  }, [entries, query, specialty, lang, openNow, myPoint]);
+  }, [entries, query, specialty, lang, openNow, myPoint, minStars, ratings]);
 
   if (open) {
     return (
@@ -485,6 +504,14 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
             >
               {ar ? "مفتوح دلوقتي" : "Open now"}
             </button>
+            <label className="directory-filter" htmlFor="directory-stars">
+              <span>{ar ? "التقييم" : "Rating"}</span>
+              <select id="directory-stars" value={minStars} onChange={(event) => setMinStars(event.target.value)}>
+                <option value="all">{ar ? "أي تقييم" : "Any rating"}</option>
+                <option value="4">{ar ? "٤ نجوم أو أكتر" : "4 stars and up"}</option>
+                <option value="3">{ar ? "٣ نجوم أو أكتر" : "3 stars and up"}</option>
+              </select>
+            </label>
             <button
               className={myPoint ? "clinic-button primary" : "clinic-button secondary"}
               type="button"
@@ -545,6 +572,13 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
                 <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || (ar ? "تخصص غير محدد" : "Specialty not set")}</p>
                 {entry.address && <p className="field-hint">{entry.address}</p>}
+                <p className="field-hint" id={"stars-" + ((entry as unknown as { cardId?: string }).cardId || entry.id)}>
+                  {ratings[entry.id] && ratings[entry.id].count > 0
+                    ? `${"\u2605"} ${ratings[entry.id].average.toFixed(1)} (${ratings[entry.id].count})`
+                    : ar
+                      ? "لسه مفيش تقييم"
+                      : "No ratings yet"}
+                </p>
                 {(() => {
                   const point = entryPoint(entry);
                   const away = myPoint && point ? distanceKm(point, myPoint) : null;

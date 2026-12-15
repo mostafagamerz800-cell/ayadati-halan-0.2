@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ensureMyThread } from "../lib/threads";
+import { myRating, rateVisit, type Rating } from "../lib/ratings";
+import { visitEvents } from "../lib/pilotBackend";
 import { pilotClinicName } from "../lib/pilotBackend";
 import { requestSignup } from "../lib/authIntent";
 import {
@@ -93,6 +95,60 @@ function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }
           تحصيل نقدي
         </button>
       )}
+    </div>
+  );
+}
+
+/** The stars for one visit. They appear only after the clinic recorded that it examined it. */
+function RateVisit({ clinicId, bookingId, doctorId }: { clinicId: string; bookingId: string; doctorId: string }) {
+  const [examined, setExamined] = useState<boolean | null>(null);
+  const [rating, setRating] = useState<Rating | null>(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    void (async () => {
+      const events = await visitEvents(clinicId, bookingId);
+      const mine = await myRating(clinicId, bookingId);
+      if (!live) return;
+      setExamined(events.some((event) => event.type === "examined"));
+      setRating(mine);
+    })();
+    return () => {
+      live = false;
+    };
+  }, [clinicId, bookingId]);
+  if (!examined) return null;
+  if (rating) {
+    return (
+      <p className="visit-rating" id={"rating-" + bookingId} role="status">
+        تقييمك: {"\u2605".repeat(rating.stars)}{"\u2606".repeat(5 - rating.stars)}
+      </p>
+    );
+  }
+  return (
+    <div className="visit-rating" id={"rate-" + bookingId} role="group" aria-label="قيّم الزيارة">
+      <span>قيّم الزيارة</span>
+      {[1, 2, 3, 4, 5].map((stars) => (
+        <button
+          key={stars}
+          type="button"
+          className="visit-star"
+          id={`rate-${bookingId}-${stars}`}
+          disabled={busy}
+          aria-label={`${stars} من 5`}
+          onClick={async () => {
+            setBusy(true);
+            try {
+              await rateVisit(clinicId, bookingId, doctorId, stars);
+              setRating(await myRating(clinicId, bookingId));
+            } finally {
+              setBusy(false);
+            }
+          }}
+        >
+          {"\u2605"}
+        </button>
+      ))}
     </div>
   );
 }
@@ -588,6 +644,11 @@ export function PatientPortal(props: Common) {
                     >
                       كلّم العيادة
                     </button>
+                    <RateVisit
+                      clinicId={(b as unknown as { clinicId?: string }).clinicId || ""}
+                      bookingId={b.id}
+                      doctorId={(b as unknown as { doctorId?: string }).doctorId || ""}
+                    />
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
                       (b.slotAt || 0) > Date.now() && (

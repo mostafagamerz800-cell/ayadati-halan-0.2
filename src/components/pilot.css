@@ -155,3 +155,7 @@ body{padding-bottom:72px}
 @keyframes loading-breathe{0%,100%{opacity:.35}50%{opacity:1}}
 @keyframes loading-pulse{0%,100%{opacity:.08}50%{opacity:.22}}
 @media (prefers-reduced-motion: reduce){.loading-ring,.loading-dot,.loading-cards span{animation:none}}
+
+.visit-rating{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:.9rem}
+.visit-star{background:none;border:0;font-size:1.3rem;line-height:1;cursor:pointer;padding:0 2px;color:#c8892a}
+.visit-star:disabled{opacity:.5}

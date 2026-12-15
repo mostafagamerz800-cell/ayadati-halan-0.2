@@ -646,6 +646,23 @@ service cloud.firestore {
       }
     }
 
+    // One rating per visit, and only the patient who booked that visit may write it. The app
+    // only offers the stars once the visit carries an examined event.
+    match /clinics/{c}/ratings/{bookingId} {
+      allow get, list: if true;
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['bookingId', 'clinicId', 'doctorId', 'stars', 'note', 'at'])
+        && request.resource.data.keys().hasAll(['bookingId', 'clinicId', 'doctorId', 'stars', 'note', 'at'])
+        && request.resource.data.bookingId == bookingId
+        && request.resource.data.clinicId == c
+        && request.resource.data.stars is int && request.resource.data.stars >= 1 && request.resource.data.stars <= 5
+        && request.resource.data.note is string && request.resource.data.note.size() <= 300
+        && request.resource.data.at is int
+        && exists(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId))
+        && get(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId)).data.createdBy == request.auth.uid;
+      allow update, delete: if false;
+    }
+
     // One document per price change a clinic has announced, so a double save cannot send twice.
     match /clinics/{c}/priceBroadcasts/{priceKey} {
       allow get, list: if signed() && (staff(c) || isAdmin());
