@@ -159,3 +159,28 @@ body{padding-bottom:72px}
 .visit-rating{display:flex;align-items:center;gap:6px;margin-top:8px;font-size:.9rem}
 .visit-star{background:none;border:0;font-size:1.3rem;line-height:1;cursor:pointer;padding:0 2px;color:#c8892a}
 .visit-star:disabled{opacity:.5}
+
+/* The pill: translucent, in the brand's own greens, with the gold on the tab you are on. */
+.app-pill{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(12px + env(safe-area-inset-bottom));
+  z-index:40;display:flex;gap:4px;padding:7px;width:min(92vw,420px);border-radius:999px;
+  background:linear-gradient(135deg,rgba(33,79,69,.9),rgba(16,34,31,.82));
+  -webkit-backdrop-filter:blur(12px);backdrop-filter:blur(12px);
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 10px 28px rgba(16,34,31,.32)}
+.app-pill a{flex:1;display:flex;flex-direction:column;align-items:center;gap:3px;padding:8px 6px;border-radius:999px;
+  color:rgba(255,255,255,.82);text-decoration:none;font-size:.72rem;line-height:1.2;transition:background .18s,color .18s}
+.app-pill a.is-on{background:#ae8735;color:#fff;box-shadow:inset 0 0 0 1px rgba(255,255,255,.28)}
+.app-menu-button{position:fixed;inset-inline-start:14px;bottom:calc(84px + env(safe-area-inset-bottom));z-index:41;
+  width:44px;height:44px;display:grid;place-items:center;border-radius:50%;
+  background:linear-gradient(135deg,rgba(33,79,69,.9),rgba(16,34,31,.85));color:#fff;
+  border:1px solid rgba(255,255,255,.22);box-shadow:0 6px 18px rgba(16,34,31,.28);cursor:pointer;
+  -webkit-backdrop-filter:blur(10px);backdrop-filter:blur(10px)}
+.app-sheet{position:fixed;inset:0;z-index:50;display:flex}
+.app-sheet-backdrop{position:absolute;inset:0;background:rgba(16,34,31,.45);border:0;cursor:pointer}
+.app-sheet-panel{position:relative;margin-inline-start:auto;width:min(78vw,320px);height:100%;
+  background:#fff;display:flex;flex-direction:column;gap:2px;padding:18px 16px;box-shadow:-8px 0 28px rgba(16,34,31,.25)}
+.app-sheet-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.app-sheet-close{background:none;border:0;cursor:pointer;padding:4px}
+.app-sheet-link{display:flex;align-items:center;gap:10px;padding:12px 8px;border-radius:12px;
+  color:#173b36;text-decoration:none;font-size:.95rem}
+.app-sheet-link:hover{background:rgba(33,79,69,.07)}
+body{padding-bottom:96px}

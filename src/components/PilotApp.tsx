@@ -17,6 +17,7 @@ import { SettingsScreen } from "./SettingsScreen";
 import { DashboardScreen } from "./DashboardScreen";
 import { LandingScreen } from "./LandingScreen";
 import { LoadingScreen } from "./LoadingScreen";
+import { BottomNav } from "./BottomNav";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -175,39 +176,7 @@ export function PilotApp() {
       {currentUser && !showingAuthForm && (
         // The app's own navigation, inside the frame at the bottom of the screen, the way a
         // phone app keeps its tabs. Nothing floats above the header.
-        <nav className="app-bottom-bar" dir="rtl" aria-label="التنقل">
-          {pilotRole() === "patient" ? (
-            <>
-              <a href="#/directory" className={route.startsWith("#/directory") ? "is-on" : ""}>
-                احجز مع دكتور
-              </a>
-              <a href="#/messages" className={route.startsWith("#/messages") ? "is-on" : ""}>
-                الرسائل
-              </a>
-              <a href="#/feedback" className={route.startsWith("#/feedback") ? "is-on" : ""}>
-                رأيك
-              </a>
-              <a href="#/settings" className={route.startsWith("#/settings") ? "is-on" : ""}>
-                الإعدادات
-              </a>
-            </>
-          ) : (
-            <>
-              <a href="#/doctor" className={route.startsWith("#/doctor") ? "is-on" : ""}>
-                الطابور
-              </a>
-              <a href="#/messages" className={route.startsWith("#/messages") ? "is-on" : ""}>
-                الرسائل
-              </a>
-              <a href="#/dashboard" className={route.startsWith("#/dashboard") ? "is-on" : ""}>
-                لوحة
-              </a>
-              <a href="#/settings" className={route.startsWith("#/settings") ? "is-on" : ""}>
-                الإعدادات
-              </a>
-            </>
-          )}
-        </nav>
+        <BottomNav role={pilotRole()} route={route} />
       )}
       {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
