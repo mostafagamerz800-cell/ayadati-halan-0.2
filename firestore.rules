@@ -811,7 +811,7 @@ service cloud.firestore {
       function validEntry(d) {
         return d.keys().hasOnly(['id', 'doctorId', 'clinicId', 'doctorName', 'specialtyId', 'specialtyCustom',
                                  'clinicName', 'address', 'mapsUrl', 'openFrom', 'openTo', 'slotMinutes', 'updatedAt',
-                                 'pricePiastres'])
+                                 'pricePiastres', 'governorate', 'center'])
           && d.id == entryId
           && d.doctorId is string && d.doctorId.size() > 0 && d.doctorId.size() <= 128
           && d.clinicId is string && d.clinicId.size() > 0 && d.clinicId.size() <= 128

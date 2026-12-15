@@ -437,3 +437,12 @@ export function distanceKm(a: { lat: number; lon: number }, b: { lat: number; lo
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLon / 2) ** 2;
   return 2 * R * Math.asin(Math.sqrt(h));
 }
+
+/** Where a clinic or a patient sits on the map: the district if it is known, else the governorate. */
+export function placePoint(governorateId?: string, centerId?: string): { lat: number; lon: number } | null {
+  const governorate = EGYPT_GOVERNORATES.find((row) => row.id === governorateId);
+  if (!governorate) return null;
+  const center = governorate.centers.find((row) => row.id === centerId);
+  if (center) return { lat: center.lat, lon: center.lon };
+  return { lat: governorate.lat, lon: governorate.lon };
+}

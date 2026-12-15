@@ -662,6 +662,8 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
      slotMinutes:doctor.slotMinutes,
      // The effective price for this doctor: their own if they have one, otherwise the clinic's.
      pricePiastres:Number((doctor as unknown as {pricePiastres?:number}).pricePiastres||0)||Number(c.pricePiastres||0),
+     governorate:String(input.governorate||c.governorate||''),
+     center:String(input.center||c.center||''),
     });
    }
    return {listed:true};
@@ -742,6 +744,9 @@ export type DoctorEntry = {
   openTo: string;
   slotMinutes: number;
   pricePiastres?: number;
+  /** Where the clinic sits, so the patient's list can be ordered by real distance. */
+  governorate?: string;
+  center?: string;
 };
 
 /** The public list: one card per doctor, not per clinic. */

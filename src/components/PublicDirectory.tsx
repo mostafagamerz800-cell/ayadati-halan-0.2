@@ -17,6 +17,7 @@ import {
 } from "../lib/pilotBackend";
 import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
+import { distanceKm, placePoint } from "../lib/egyptLocations";
 import { ensureMyThread } from "../lib/threads";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
@@ -54,6 +55,9 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
   const [error, setError] = useState("");
   const [query, setQuery] = useState("");
   const [specialty, setSpecialty] = useState("all");
+  const [openNow, setOpenNow] = useState(false);
+  const [myPoint, setMyPoint] = useState<{ lat: number; lon: number } | null>(null);
+  const [placeNote, setPlaceNote] = useState("");
   const ar = lang === "ar";
   const Arrow = ar ? ArrowLeft : ArrowRight;
   // Cards are doctors now, so the page opens by the clinic the card belongs to.
@@ -197,6 +201,8 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
             openFrom: row.openFrom,
             openTo: row.openTo,
             slotMinutes: row.slotMinutes,
+            governorate: row.governorate || "",
+            center: row.center || "",
             updatedAt: 0,
           })) as unknown as DirectoryEntry[],
         ),
@@ -218,15 +224,45 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     return Array.from(seen.values()).sort();
   }, [entries, lang]);
 
+  // A clinic counts as open now when the clock sits inside its own hours.
+  const isOpenNow = (entry: DirectoryEntry) => {
+    const from = String((entry as unknown as { openFrom?: string }).openFrom || "");
+    const to = String((entry as unknown as { openTo?: string }).openTo || "");
+    if (!from || !to) return false;
+    const now = new Date();
+    const minutes = now.getHours() * 60 + now.getMinutes();
+    const [fh, fm] = from.split(":").map(Number);
+    const [th, tm] = to.split(":").map(Number);
+    return minutes >= fh * 60 + fm && minutes < th * 60 + tm;
+  };
+  const entryPoint = (entry: DirectoryEntry) => {
+    const row = entry as unknown as { governorate?: string; center?: string };
+    return placePoint(row.governorate, row.center);
+  };
+
   const visible = useMemo(() => {
     const needle = query.trim().toLowerCase();
-    return (entries || []).filter((entry) => {
+    const rows = (entries || []).filter((entry) => {
       const label = specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang);
       if (specialty !== "all" && label !== specialty) return false;
+      if (openNow && !isOpenNow(entry)) return false;
       if (!needle) return true;
       return [entry.name, label, entry.address].some((value) => value.toLowerCase().includes(needle));
     });
-  }, [entries, query, specialty, lang]);
+    if (!myPoint) return rows;
+    // Nearest first. A clinic whose place is unknown goes last, and says so, instead of
+    // being given a distance nobody measured.
+    return [...rows].sort((a, b) => {
+      const pa = entryPoint(a);
+      const pb = entryPoint(b);
+      const da = pa ? distanceKm(pa, myPoint) : null;
+      const db = pb ? distanceKm(pb, myPoint) : null;
+      if (da === null && db === null) return 0;
+      if (da === null) return 1;
+      if (db === null) return -1;
+      return da - db;
+    });
+  }, [entries, query, specialty, lang, openNow, myPoint]);
 
   if (open) {
     return (
@@ -439,6 +475,44 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
             </label>
           </div>
 
+          <div className="directory-controls">
+            <button
+              className={openNow ? "clinic-button primary" : "clinic-button secondary"}
+              type="button"
+              id="directory-open-now"
+              aria-pressed={openNow}
+              onClick={() => setOpenNow((on) => !on)}
+            >
+              {ar ? "مفتوح دلوقتي" : "Open now"}
+            </button>
+            <button
+              className={myPoint ? "clinic-button primary" : "clinic-button secondary"}
+              type="button"
+              id="directory-use-my-place"
+              onClick={() => {
+                setPlaceNote(ar ? "بنجيب مكانك..." : "Finding your place...");
+                if (!navigator.geolocation) {
+                  setPlaceNote(ar ? "المتصفح مش بيدعم تحديد المكان." : "This browser cannot share a location.");
+                  return;
+                }
+                navigator.geolocation.getCurrentPosition(
+                  (position) => {
+                    setMyPoint({ lat: position.coords.latitude, lon: position.coords.longitude });
+                    setPlaceNote(ar ? "القايمة مرتبة بالأقرب ليك." : "Sorted by the nearest to you.");
+                  },
+                  () => setPlaceNote(ar ? "مقدرناش نعرف مكانك، فالقايمة مش مرتبة بالمسافة." : "We could not get your place, so the list is not sorted by distance."),
+                  { timeout: 8000 },
+                );
+              }}
+            >
+              {ar ? "استخدم موقعي" : "Use my location"}
+            </button>
+          </div>
+          {placeNote && (
+            <p className="field-hint" id="directory-place-note" role="status">
+              {placeNote}
+            </p>
+          )}
           {error && (
             <div className="auth-alert" role="alert">
               <p>{error}</p>
@@ -471,6 +545,21 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
                 <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || (ar ? "تخصص غير محدد" : "Specialty not set")}</p>
                 {entry.address && <p className="field-hint">{entry.address}</p>}
+                {(() => {
+                  const point = entryPoint(entry);
+                  const away = myPoint && point ? distanceKm(point, myPoint) : null;
+                  return (
+                    <p className="field-hint" id={"place-" + ((entry as unknown as { cardId?: string }).cardId || entry.id)}>
+                      {away === null
+                        ? ar
+                          ? "الموقع مش متحدد"
+                          : "Location not set"
+                        : ar
+                          ? `على بعد ${away < 1 ? "أقل من كيلو" : Math.round(away) + " كم"}`
+                          : `${away < 1 ? "Under 1 km" : Math.round(away) + " km"} away`}
+                    </p>
+                  );
+                })()}
                 {entry.openFrom && entry.openTo && (
                   <p className="field-hint">
                     <Hours entry={entry} ar={ar} />
