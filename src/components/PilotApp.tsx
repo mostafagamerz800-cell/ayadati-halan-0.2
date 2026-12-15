@@ -19,6 +19,7 @@ import { LandingScreen } from "./LandingScreen";
 import { LoadingScreen } from "./LoadingScreen";
 import { BottomNav } from "./BottomNav";
 import { ConfirmBar } from "./ConfirmBar";
+import { ReviewBanner } from "./ReviewBanner";
 import { askConfirm } from "../lib/confirm";
 import { NotificationsScreen } from "./NotificationsScreen";
 import { unreadCount, watchFeed, type FeedItem } from "../lib/feed";
@@ -207,6 +208,7 @@ export function PilotApp() {
         <BottomNav role={pilotRole()} route={route} onSignOut={confirmLeave} />
       )}
       <ConfirmBar />
+      {currentUser && !showingAuthForm && <ReviewBanner clinicId={pilotClinicId()} role={pilotRole()} />}
       {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
           {error}

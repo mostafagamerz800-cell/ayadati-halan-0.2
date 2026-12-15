@@ -244,3 +244,13 @@ body{padding-bottom:96px}
   box-shadow:0 10px 26px rgba(138,106,32,.35)}
 .clinic-chat-fab:hover{filter:brightness(1.05)}
 .app-sheet-signout{background:none;border:0;font:inherit;text-align:start;cursor:pointer;color:#a13b3b}
+
+/* Why a clinic is not in the directory yet, told to its own owner. */
+.review-banner{position:relative;display:flex;gap:12px;align-items:flex-start;margin:12px 14px 0;padding:14px 16px;
+  border-radius:16px;border:1px solid rgba(174,135,53,.45);color:#173b36;
+  background:linear-gradient(135deg,rgba(174,135,53,.12),rgba(33,79,69,.06))}
+.review-banner-dot{width:10px;height:10px;border-radius:50%;background:#ae8735;margin-top:6px;flex:0 0 auto;
+  box-shadow:0 0 0 4px rgba(174,135,53,.18)}
+.review-banner strong{display:block;font-size:.95rem;margin-bottom:2px}
+.review-banner p{margin:0;font-size:.85rem;line-height:1.7;opacity:.85}
+.review-banner-link{margin-inline-start:auto;align-self:center;font-size:.82rem;color:#8a6a20;text-decoration:underline;white-space:nowrap}
