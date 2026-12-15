@@ -15,6 +15,7 @@ import { PublicDirectory } from "./PublicDirectory";
 import { MessagesScreen } from "./MessagesScreen";
 import { SettingsScreen } from "./SettingsScreen";
 import { DashboardScreen } from "./DashboardScreen";
+import { LandingScreen } from "./LandingScreen";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -457,16 +458,11 @@ export function PilotApp() {
           </>
         ) : (
           <>
-            <PortalGateway onChoose={choose} />
-            <p className="billing-gateway-link" dir="rtl">
-              <a href="#/directory">مريض وتدور على دكتور؟ دليل الدكاترة</a>
-            </p>
-            <p className="billing-gateway-link" dir="rtl">
-              <a href="#/billing">محاسبة الدكاترة بالحجز — صفحة الفواتير</a>
-            </p>
-            <p className="billing-gateway-link" dir="rtl">
-              <a href="#/join">عندك عيادة؟ سجّلها وافتح بوابة الدكتور</a>
-            </p>
+            <LandingScreen
+              onBook={() => go("#/directory")}
+              onRegister={() => go("#/join")}
+              onSignIn={() => go("#/portals")}
+            />
             {isAdmin && (
               <p className="billing-gateway-link" dir="rtl">
                 <a href="#/admin">طلبات العيادات — لوحة الإدارة</a>
