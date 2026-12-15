@@ -182,3 +182,84 @@ export async function clinicNames(ids: string[]): Promise<Record<string, string>
   );
   return out;
 }
+
+/** Who a price change would reach: the patients who have booked at this clinic. */
+export async function clinicBookingPatients(
+  clinicId: string,
+): Promise<{ uid: string; name: string }[]> {
+  // Constrained the same way the reception queue is: the rules grant a list on these paths
+  // only for a bounded query, and an unbounded read is refused.
+  const snap = await getDocs(
+    query(
+      collection(db, `clinics/${clinicId}/bookings`),
+      where("createdAt", ">=", Date.now() - 365 * 86400000),
+      orderBy("createdAt", "desc"),
+      limit(500),
+    ),
+  );
+  const byUid = new Map<string, string>();
+  snap.docs.forEach((d) => {
+    const row = d.data() as { createdBy?: string; name?: string };
+    const uid = String(row.createdBy || "");
+    if (uid && !byUid.has(uid)) byUid.set(uid, String(row.name || "").slice(0, 100));
+  });
+  return [...byUid.entries()].map(([uid, name]) => ({ uid, name }));
+}
+
+/** Has this clinic already announced this exact price? */
+export async function priceBroadcastSent(clinicId: string, pricePiastres: number): Promise<boolean> {
+  const snap = await getDoc(doc(db, `clinics/${clinicId}/priceBroadcasts/${Math.round(pricePiastres)}`));
+  return snap.exists();
+}
+
+/** One message per patient, in the thread they already have with this clinic. */
+export async function sendPriceBroadcast(
+  clinicId: string,
+  pricePiastres: number,
+  body: string,
+  recipients: { uid: string; name: string }[],
+): Promise<{ sent: number }> {
+  const user = auth.currentUser;
+  if (!user) throw Error("Sign in first");
+  const text = body.trim().slice(0, MESSAGE_MAX);
+  if (!text) throw Error("اكتب الرسالة الأول.");
+  if (!recipients.length) throw Error("مفيش مرضى تبعتلهم.");
+  const now = Date.now();
+  let sent = 0;
+  for (const person of recipients) {
+    const threadRef = threadDoc(clinicId, person.uid);
+    const existing = await getDoc(threadRef);
+    if (!existing.exists()) {
+      await setDoc(threadRef, {
+        patientUid: person.uid,
+        clinicId,
+        patientName: person.name || "مريض",
+        status: "open",
+        createdAt: now,
+        updatedAt: now,
+        lastMessageAt: now,
+      });
+    }
+    const ref = doc(messagesCol(clinicId, person.uid));
+    await setDoc(ref, {
+      id: ref.id,
+      threadId: person.uid,
+      clinicId,
+      senderRole: "clinic",
+      senderUid: user.uid,
+      body: text,
+      createdAt: Date.now(),
+      readAt: null,
+    });
+    await setDoc(threadRef, { lastMessageAt: Date.now(), updatedAt: Date.now() }, { merge: true });
+    sent += 1;
+  }
+  // The marker goes last: if a message fails, the next attempt is still allowed.
+  await setDoc(doc(db, `clinics/${clinicId}/priceBroadcasts/${Math.round(pricePiastres)}`), {
+    pricePiastres: Math.round(pricePiastres),
+    sentAt: Date.now(),
+    by: user.uid,
+    recipients: sent,
+  });
+  return { sent };
+}

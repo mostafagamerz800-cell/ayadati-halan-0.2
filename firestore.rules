@@ -598,9 +598,15 @@ service cloud.firestore {
       allow list: if signed() && (staff(c) || isAdmin()
         || resource.data.patientUid == request.auth.uid);
       allow create: if signed()
-        && t == request.auth.uid
         && clinicOpen(c)
-        && validThread(request.resource.data, c, t);
+        && validThread(request.resource.data, c, t)
+        && (
+          // A patient opens their own conversation with the clinic.
+          t == request.auth.uid
+          // Or the clinic opens one to reach a patient it has booked, which is what a price
+          // change notice needs. The thread id is the patient's uid.
+          || (staff(c) && t == request.resource.data.patientUid)
+        );
       allow update: if signed()
         && (t == request.auth.uid || staff(c) || isAdmin())
         && validThread(request.resource.data, c, t)
@@ -634,6 +640,20 @@ service cloud.firestore {
           && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['readAt']);
         allow delete: if false;
       }
+    }
+
+    // One document per price change a clinic has announced, so a double save cannot send twice.
+    match /clinics/{c}/priceBroadcasts/{priceKey} {
+      allow get, list: if signed() && (staff(c) || isAdmin());
+      allow create: if staff(c)
+        && request.resource.data.keys().hasOnly(['pricePiastres', 'sentAt', 'by', 'recipients'])
+        && request.resource.data.keys().hasAll(['pricePiastres', 'sentAt', 'by', 'recipients'])
+        && priceKey == string(request.resource.data.pricePiastres)
+        && request.resource.data.pricePiastres is int && request.resource.data.pricePiastres >= 0
+        && request.resource.data.sentAt is int
+        && request.resource.data.by == request.auth.uid
+        && request.resource.data.recipients is int && request.resource.data.recipients >= 0;
+      allow update, delete: if false;
     }
 
     // One document per taken slot. Creating it is what makes double booking impossible.

@@ -13,6 +13,7 @@ import {
   specialtyLabel,
 } from "../lib/clinicProfile";
 import { loadClinicProfile, pilotClinicId, pilotSubscribe, saveClinicProfile, type LoadedClinicProfile } from "../lib/pilotBackend";
+import { clinicBookingPatients, priceBroadcastSent, sendPriceBroadcast } from "../lib/threads";
 import "./pilot.css";
 
 /**
@@ -35,6 +36,13 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [mailState, setMailState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
+  const [notice, setNotice] = useState<{
+    pricePiastres: number;
+    recipients: { uid: string; name: string }[];
+    body: string;
+    state: "idle" | "sending" | "sent" | "failed";
+    message: string;
+  } | null>(null);
   const { resendVerification } = useAuth();
 
   useEffect(() => {
@@ -93,11 +101,48 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
               ? "اتحفظ. العيادة مش مفعّلة، فالبطاقة العامة مش هتظهر."
               : "اتحفظ، بس البطاقة العامة ما اتنشرتش. السبب: " + (result.reason || "غير معروف"),
       );
+      const oldPrice = Number((profile as unknown as { pricePiastres?: number }).pricePiastres || 0);
       setProfile({ ...profile, ...input, listed: result.listed });
+      if (input.pricePiastres !== oldPrice) await offerPriceNotice(profile.id, input.pricePiastres);
     } catch {
       setError("التغيير ما اتحفظش. راجع البيانات وحاول تاني.");
     } finally {
       setBusy(false);
+    }
+  };
+
+  // A price change is worth telling the patients who already booked: they are the ones who
+  // may come in expecting the old price. Shown as an editable message, never sent silently.
+  const offerPriceNotice = async (clinicId: string, pricePiastres: number) => {
+    setNotice(null);
+    if (!pricePiastres) return;
+    try {
+      if (await priceBroadcastSent(clinicId, pricePiastres)) return;
+      const recipients = await clinicBookingPatients(clinicId);
+      if (!recipients.length) return;
+      const egp = Math.round(pricePiastres / 100);
+      setNotice({
+        pricePiastres,
+        recipients,
+        body: `سعر الكشف في ${name || "العيادة"} بقى ${egp} جنيه من أول النهاردة. الحجوزات اللي قبل كده بسعرها القديم.`,
+        state: "idle",
+        message: "",
+      });
+    } catch (e) {
+      // The notice is a courtesy; a failed lookup must not make the save look broken.
+      console.log("price notice lookup failed", (e as Error)?.message);
+      setNotice(null);
+    }
+  };
+
+  const sendNotice = async () => {
+    if (!notice || notice.state === "sending" || !profile) return;
+    setNotice({ ...notice, state: "sending", message: "" });
+    try {
+      const result = await sendPriceBroadcast(profile.id, notice.pricePiastres, notice.body, notice.recipients);
+      setNotice({ ...notice, state: "sent", message: `اتبعتت لـ ${result.sent} مريض.` });
+    } catch {
+      setNotice({ ...notice, state: "failed", message: "الرسالة ما اتبعتتش. حاول تاني." });
     }
   };
 
@@ -221,6 +266,45 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
           {busy ? "جارٍ الحفظ..." : "احفظ بيانات العيادة"}
         </button>
       </form>
+      {notice && (
+        <section className="clinic-profile-notice" id="price-notice" dir="rtl">
+          <h2>سعر الكشف اتغيّر</h2>
+          <p>
+            فيه {notice.recipients.length} مريض حجزوا في العيادة قبل كده. تحب تبلّغهم بالسعر الجديد؟
+          </p>
+          <label htmlFor="price-notice-body">نص الرسالة</label>
+          <div className="auth-input-wrap">
+            <textarea
+              id="price-notice-body"
+              rows={4}
+              maxLength={2000}
+              value={notice.body}
+              onChange={(e) => setNotice({ ...notice, body: e.target.value })}
+            />
+          </div>
+          {notice.message && (
+            <p className="clinic-profile-saved" role="status">
+              {notice.message}
+            </p>
+          )}
+          <div className="clinic-profile-notice-actions">
+            <button
+              className="portal-button"
+              type="button"
+              id="price-notice-send"
+              disabled={notice.state === "sending" || notice.state === "sent"}
+              onClick={() => void sendNotice()}
+            >
+              {notice.state === "sent"
+                ? "اتبعتت"
+                : `ابعت لـ ${notice.recipients.length} مريض`}
+            </button>
+            <button className="portal-button" type="button" onClick={() => setNotice(null)}>
+              مش دلوقتي
+            </button>
+          </div>
+        </section>
+      )}
       {profile && !profile.emailVerified && (
         <div className="auth-notice" role="status">
           <p>
