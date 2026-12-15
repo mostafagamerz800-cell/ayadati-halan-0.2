@@ -112,6 +112,10 @@ export type ClinicProfileInput = {
   slotMinutes?: number;
   openFrom?: string;
   openTo?: string;
+  /** Governorate code the clinic sits in, from Egypt's divisions. */
+  governorate?: string;
+  /** Markaz/qism code inside that governorate. */
+  center?: string;
 };
 
 /** The one-line reason a profile cannot be saved, in Arabic, or "" when it is fine. */

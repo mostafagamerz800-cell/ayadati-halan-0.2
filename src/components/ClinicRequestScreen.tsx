@@ -3,6 +3,7 @@ import type { FormEvent } from "react";
 import { useEffect, useState } from "react";
 import { AuthScreen } from "./AuthScreen";
 import { createClinic, myClinicRequest } from "../lib/pilotBackend";
+import { EGYPT_GOVERNORATES, governorateOf } from "../lib/egyptLocations";
 import {
   ADDRESS_MAX,
   SPECIALTIES,
@@ -31,6 +32,8 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   const [specialtyId, setSpecialtyId] = useState("");
   const [specialtyCustom, setSpecialtyCustom] = useState("");
   const [address, setAddress] = useState("");
+  const [governorate, setGovernorate] = useState("");
+  const [center, setCenter] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -69,6 +72,10 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
       setError("اكتب رقم موبايل مصري من ١١ رقم يبدأ بـ 010 أو 011 أو 012 أو 015، أو اكتبه بصيغة +20 أو 0020.");
       return;
     }
+    if (!governorate || !center) {
+      setError("اختار المحافظة والمركز اللي العيادة فيهم.");
+      return;
+    }
     const profileError = clinicProfileError({
       name: clinicName,
       doctorName,
@@ -93,6 +100,8 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
         mapsUrl,
         specialtyId,
         specialtyCustom,
+        governorate,
+        center,
       });
       // No approval step: the clinic is live, this account is its doctor, so reload into
       // the doctor portal with the new clinic resolved.
@@ -190,6 +199,35 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
                 </div>
               </>
             )}
+            <label htmlFor="clinic-governorate">المحافظة</label>
+            <div className="auth-input-wrap">
+              <select
+                id="clinic-governorate"
+                name="governorate"
+                value={governorate}
+                onChange={(event) => { setGovernorate(event.target.value); setCenter(""); }}
+              >
+                <option value="">اختار المحافظة</option>
+                {EGYPT_GOVERNORATES.map((g) => (
+                  <option key={g.id} value={g.id}>{g.name}</option>
+                ))}
+              </select>
+            </div>
+            <label htmlFor="clinic-center">المركز</label>
+            <div className="auth-input-wrap">
+              <select
+                id="clinic-center"
+                name="center"
+                value={center}
+                onChange={(event) => setCenter(event.target.value)}
+                disabled={!governorate}
+              >
+                <option value="">{governorate ? "اختار المركز" : "اختار المحافظة الأول"}</option>
+                {(governorateOf(governorate)?.centers || []).map((c) => (
+                  <option key={c.id} value={c.id}>{c.name}</option>
+                ))}
+              </select>
+            </div>
             <label htmlFor="clinic-address">عنوان العيادة</label>
             <div className="auth-input-wrap">
               <input

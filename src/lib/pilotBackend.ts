@@ -1,6 +1,7 @@
+import {COMMISSION_CONFIG,COMMISSION_CONFIG_VERSION,commissionPiastres} from './commission';
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
-import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,deleteDoc,writeBatch,runTransaction} from 'firebase/firestore';
+import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,deleteDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
 import {ADDRESS_MAX, SPECIALTY_CUSTOM_MAX, cleanDoctorName, normalizeMapsUrl, type ClinicProfileInput} from './clinicProfile';
@@ -234,11 +235,28 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   if(!data.slotId||!data.slotAt)throw Error('Pick an appointment time');
   if(!data.doctorId)throw Error('Pick a doctor');
   const ref=doc(collection(db,`${baseFor(target)}/bookings`)),now=Date.now();
+  // The price and the commission are decided here, once, from what the clinic holds now:
+  // a later price change must never rewrite what an old booking cost or owed.
+  // A patient may not read the clinic document (it holds the clinic's phone), so the price comes
+  // from the doctor's own document, which any signed-in account may read, and the month count
+  // from a public counter that carries nothing else.
+  const doctorSnap=await getDoc(doc(db,`${baseFor(target)}/doctors/${data.doctorId}`)).catch(()=>null);
+  const pricePiastres=Math.max(0,Math.round(doctorSnap&&doctorSnap.exists()?Number(doctorSnap.data().pricePiastres||0):0));
+  const counterRef=doc(db,`clinicCounters/${target}`);
+  const counterSnap=await getDoc(counterRef).catch(()=>null);
+  const counterData=counterSnap&&counterSnap.exists()?(counterSnap.data() as Record<string,unknown>):{};
+  const monthKey=new Date().toISOString().slice(0,7);
+  const monthlyIndex=(String(counterData.monthKey||'')===monthKey?Number(counterData.monthCount||0):0)+1;
+  const commissionPiastresValue=commissionPiastres(COMMISSION_CONFIG,monthlyIndex,pricePiastres);
   const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
-  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target,doctorId:data.doctorId,doctorName:(data.doctorName||'').slice(0,100)});
+  batch.set(ref,{id:b.id,name:b.name,type:b.type,date:b.date,note:b.note,status:b.status,turn:b.turn,createdBy:b.createdBy,createdAt:b.createdAt,updatedAt:b.updatedAt,lastActor:b.lastActor,slotId:b.slotId,slotAt:b.slotAt,clinicId:target,doctorId:data.doctorId,doctorName:(data.doctorName||'').slice(0,100),
+   pricePiastres,commissionPiastres:commissionPiastresValue,commissionIndex:monthlyIndex,commissionConfig:COMMISSION_CONFIG_VERSION});
+  // The counter moves in the same batch as the booking, so the fee a booking owes is decided
+  // once and cannot be recomputed later from a different number.
+  batch.set(counterRef,{monthKey,monthCount:monthlyIndex,updatedAt:now},{merge:true});
   batch.set(doc(db,`${baseFor(target)}/slots/${slotDocId(data.doctorId,data.slotId)}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now,doctorId:data.doctorId,slotId:data.slotId});
   if(phone){
    batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
@@ -254,6 +272,71 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
 async function writeHistory(batch:ReturnType<typeof writeBatch>,id:string,from:string,to:string,turn:number|null,at:number,actor:string,actorRole:string){
  batch.set(doc(db,`${base()}/bookings/${id}/history/${at}`),{at,actor,actorRole,from,to,turn});
 }
+// ---- the visit lifecycle: arrival, examination, no-show, dispute, cash ----
+// The fee is decided by these states, so each transition is a separate, named write with its
+// own actor and time. Nothing here edits an amount.
+const lifecycle = async (id: string, fields: Record<string, unknown>, keys: string[]) =>
+  pilotAction(async () => {
+    const uid = auth.currentUser?.uid;
+    if (!uid) throw Error('Sign in first');
+    const now = Date.now();
+    const patch: Record<string, unknown> = { ...fields, updatedAt: now, lastActor: uid };
+    keys.forEach((k) => { if (!(k in patch)) patch[k] = fields[k]; });
+    await updateDoc(doc(bookings(), id), patch);
+  });
+
+/** The patient says they are at the clinic. This protects them from a wrong no-show mark. */
+export const markArrived = (id: string) => lifecycle(id, { arrivedAt: Date.now() }, ['arrivedAt']);
+
+/** The clinic says the visit happened. */
+export const markExamined = (id: string) => lifecycle(id, { examinedAt: Date.now() }, ['examinedAt']);
+
+/** The clinic says the patient did not come, and says why. Refused when the patient said they arrived. */
+export const markNoShow = (id: string, reason: string) => {
+  const clean = reason.trim().slice(0, 200);
+  if (clean.length < 3) throw Error('اكتب سبب عدم الحضور.');
+  return lifecycle(id, { noShowAt: Date.now(), noShowReason: clean }, ['noShowAt', 'noShowReason']);
+};
+
+/** A no-show claimed against a patient who said they arrived: it goes to the admin as a dispute. */
+export const markDispute = (id: string, reason: string) => {
+  const clean = reason.trim().slice(0, 200);
+  if (clean.length < 3) throw Error('اكتب سبب الاعتراض.');
+  return lifecycle(id, { disputeAt: Date.now(), noShowReason: clean }, ['disputeAt', 'noShowReason']);
+};
+
+/** Cash collected at the clinic. Who took it and when is part of the record. */
+export const markPaidCash = (id: string, piastres: number) => {
+  const amount = Math.max(0, Math.round(piastres));
+  return lifecycle(id, { paidAt: Date.now(), paidBy: auth.currentUser?.uid || '', paidPiastres: amount }, ['paidAt', 'paidBy', 'paidPiastres']);
+};
+
+// ---- visit events: append-only, one document per fact ----
+export type VisitEventDoc = { type: 'arrived' | 'examined' | 'no_show' | 'dispute' | 'paid'; at: number; by: string; role: string; reason?: string; amountPiastres?: number };
+
+export async function recordVisitEvent(
+  bookingId: string,
+  event: { type: VisitEventDoc['type']; reason?: string; amountPiastres?: number },
+): Promise<void> {
+  const user = auth.currentUser;
+  if (!user) throw Error('Sign in first');
+  const role = pilotRole();
+  const at = Date.now();
+  const payload: Record<string, unknown> = { type: event.type, at, by: user.uid, role };
+  if (event.reason) payload.reason = event.reason.trim().slice(0, 200);
+  if (typeof event.amountPiastres === 'number') payload.amountPiastres = Math.max(0, Math.round(event.amountPiastres));
+  await setDoc(doc(db, `${base()}/bookings/${bookingId}/events/${at}`), payload);
+}
+
+/** Every visit event for one booking, newest first. */
+export function watchVisitEvents(bookingId: string, onRows: (rows: VisitEventDoc[]) => void): () => void {
+  return onSnapshot(
+    query(collection(db, `${base()}/bookings/${bookingId}/events`), orderBy('at', 'desc'), limit(50)),
+    (snap) => onRows(snap.docs.map((d) => d.data() as VisitEventDoc)),
+    () => onRows([]),
+  );
+}
+
 export async function updatePilotBooking(id:string,patch:{status?:string;turn?:number|null}){
  return pilotAction(async()=>{
   const uid=auth.currentUser?.uid;if(!uid)throw Error('Sign in first');
@@ -379,10 +462,16 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
   id,name:input.name.trim().slice(0,100),doctorName:cleanDoctorName(input.doctorName).slice(0,100),
   phone,status:'active',ownerUid:user.uid,createdAt:now,updatedAt:now,
   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
+  // Money from the first moment: a price the owner can change, and this month's booking count,
+  // which decides nothing on its own but is where the counter starts.
+  pricePiastres:0,
+  monthKey:new Date().toISOString().slice(0,7),monthCount:0,
   address:input.address.trim().slice(0,ADDRESS_MAX),
   mapsUrl:maps,
   specialtyId:input.specialtyId,
   specialtyCustom:input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'',
+  ...(input.governorate?{governorate:String(input.governorate).slice(0,32)}:{}),
+  ...(input.center?{center:String(input.center).slice(0,32)}:{}),
  });
  batch.set(doc(db,`clinics/${id}/members/${user.uid}`),{role:'doctor'});
  batch.set(doc(db,`users/${user.uid}`),{clinicId:id,role:'doctor',updatedAt:now});

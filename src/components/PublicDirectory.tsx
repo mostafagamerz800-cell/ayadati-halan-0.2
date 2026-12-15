@@ -387,10 +387,10 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
           </button>
           <div className="section-heading">
             <span className="eyebrow">{ar ? "الدليل" : "Directory"}</span>
-            <h1>{ar ? "العيادات المسجّلة" : "Registered clinics"}</h1>
+            <h1>{ar ? "الدكاترة المسجّلين" : "Registered doctors"}</h1>
             <p>
               {ar
-                ? "كل عيادة هنا بياناتها من ملف العيادة اللي صاحبها مسجّله."
+                ? "كل دكتور هنا بياناته من ملف العيادة اللي هو مسجل فيها."
                 : "Every clinic here is listed from the profile its owner saved."}
             </p>
           </div>
@@ -403,7 +403,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={ar ? "اسم العيادة أو المنطقة" : "Clinic name or area"}
+                placeholder={ar ? "اسم الدكتور أو المنطقة" : "Doctor name or area"}
               />
             </label>
             <label className="directory-filter" htmlFor="directory-specialty">
@@ -449,7 +449,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   <Stethoscope />
                 </span>
                 <h2 style={{ fontSize: "1.2rem" }}>{entry.name}</h2>
-                <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || "—"}</p>
+                <p>{specialtyLabel(entry.specialtyId, entry.specialtyCustom, lang) || (ar ? "تخصص غير محدد" : "Specialty not set")}</p>
                 {entry.address && <p className="field-hint">{entry.address}</p>}
                 {entry.openFrom && entry.openTo && (
                   <p className="field-hint">
@@ -463,7 +463,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 )}
                 <div className="card-actions">
                   <button className="clinic-button primary" onClick={() => onOpenClinic((entry as unknown as { clinicId?: string }).clinicId || entry.id)}>
-                    {ar ? "صفحة العيادة" : "Clinic page"}
+                    {ar ? "احجز مع الدكتور" : "Book with the doctor"}
                     <Arrow size={16} />
                   </button>
                 </div>

@@ -114,7 +114,10 @@ service cloud.firestore {
     function validBooking(d, c, id) {
       return d.keys().hasOnly(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
                                'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt', 'clinicId',
-                               'doctorId', 'doctorName'])
+                               'doctorId', 'doctorName',
+                               'pricePiastres', 'commissionPiastres', 'commissionIndex', 'commissionConfig',
+                               'arrivedAt', 'examinedAt', 'noShowAt', 'noShowReason', 'disputeAt',
+                               'paidAt', 'paidBy', 'paidPiastres'])
         && d.keys().hasAll(['id', 'name', 'type', 'date', 'note', 'status', 'turn',
                             'createdBy', 'createdAt', 'updatedAt', 'lastActor', 'slotId', 'slotAt'])
         && d.id == id
@@ -134,12 +137,28 @@ service cloud.firestore {
         && (d.turn == null || (d.turn is int && d.turn > 0))
         // A booking belongs to one doctor. Old bookings may predate this field.
         && (!('doctorId' in d) || (d.doctorId is string && d.doctorId.size() > 0 && d.doctorId.size() <= 128))
-        && (!('doctorName' in d) || (d.doctorName is string && d.doctorName.size() <= 100));
+        && (!('doctorName' in d) || (d.doctorName is string && d.doctorName.size() <= 100))
+        // What this booking cost the patient and what it owes Ayadati, both in whole piastres,
+        // written once when the booking is made.
+        && (!('pricePiastres' in d) || (d.pricePiastres is int && d.pricePiastres >= 0 && d.pricePiastres <= 100000000))
+        && (!('commissionPiastres' in d) || (d.commissionPiastres is int && d.commissionPiastres >= 0 && d.commissionPiastres <= 100000000))
+        && (!('commissionIndex' in d) || (d.commissionIndex is int && d.commissionIndex >= 1))
+        && (!('commissionConfig' in d) || (d.commissionConfig is string && d.commissionConfig.size() > 0 && d.commissionConfig.size() <= 40))
+        // The visit lifecycle. Times are epoch millis; the no-show reason is required.
+        && (!('arrivedAt' in d) || d.arrivedAt == null || d.arrivedAt is int)
+        && (!('examinedAt' in d) || d.examinedAt == null || d.examinedAt is int)
+        && (!('noShowAt' in d) || d.noShowAt == null || d.noShowAt is int)
+        && (!('noShowReason' in d) || d.noShowReason is string && d.noShowReason.size() <= 200)
+        && (!('disputeAt' in d) || d.disputeAt == null || d.disputeAt is int)
+        && (!('paidAt' in d) || d.paidAt == null || d.paidAt is int)
+        && (!('paidBy' in d) || d.paidBy is string && d.paidBy.size() <= 128)
+        && (!('paidPiastres' in d) || d.paidPiastres is int && d.paidPiastres >= 0 && d.paidPiastres <= 100000000);
     }
     function validClinic(d, c) {
       return d.keys().hasOnly(['id', 'name', 'doctorName', 'phone', 'specialtyId', 'specialtyCustom',
                                'address', 'mapsUrl', 'status',
-                               'ownerUid', 'createdAt', 'updatedAt', 'slotMinutes', 'openFrom', 'openTo'])
+                               'ownerUid', 'createdAt', 'updatedAt', 'slotMinutes', 'openFrom', 'openTo',
+                               'governorate', 'center', 'pricePiastres', 'monthKey', 'monthCount'])
         && d.keys().hasAll(['id', 'name', 'doctorName', 'phone', 'status', 'ownerUid', 'createdAt', 'updatedAt'])
         && d.id == c
         && d.name is string && d.name.size() > 0 && d.name.size() <= 100
@@ -157,7 +176,15 @@ service cloud.firestore {
         && (!('specialtyId' in d) || (!('specialtyCustom' in d) || specialtyOk(d.specialtyId, d.specialtyCustom)))
         && (!('slotMinutes' in d) || (d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120))
         && (!('openFrom' in d) || (d.openFrom is string && d.openFrom.matches('^[0-9]{2}:[0-9]{2}$')))
-        && (!('openTo' in d) || (d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')));
+        && (!('openTo' in d) || (d.openTo is string && d.openTo.matches('^[0-9]{2}:[0-9]{2}$')))
+        // Where the clinic sits: a governorate code and a markaz/qism code from Egypt's divisions.
+        && (!('governorate' in d) || (d.governorate is string && d.governorate.size() > 0 && d.governorate.size() <= 32))
+        && (!('center' in d) || (d.center is string && d.center.size() > 0 && d.center.size() <= 32))
+        // Money, in whole piastres. A price is never negative, and the month counter is the
+        // clinic's own tally of how many bookings it took this month.
+        && (!('pricePiastres' in d) || (d.pricePiastres is int && d.pricePiastres >= 0))
+        && (!('monthKey' in d) || (d.monthKey is string && d.monthKey.matches('^[0-9]{4}-[0-9]{2}$')))
+        && (!('monthCount' in d) || (d.monthCount is int && d.monthCount >= 0));
     }
     function validPointer(d, uid) {
       return d.keys().hasOnly(['clinicId', 'role', 'updatedAt'])
@@ -239,6 +266,31 @@ service cloud.firestore {
       allow delete: if false;
     }
 
+    // A clinic's booking count for the month, in its own document so a patient never needs to
+    // read the clinic record, which holds the clinic's phone number. Nothing here is private.
+    match /clinicCounters/{c} {
+      allow get, list: if true;
+      // Moves only with a booking: one step in the same month, or a fresh month starting at one.
+      allow create, update: if signed()
+        && request.resource.data.keys().hasOnly(['monthKey', 'monthCount', 'updatedAt'])
+        && request.resource.data.monthKey is string && request.resource.data.monthKey.matches('^[0-9]{4}-[0-9]{2}$')
+        && request.resource.data.monthCount is int && request.resource.data.monthCount >= 1
+        && request.resource.data.updatedAt is int
+        && (
+          // First booking ever for this clinic: the counter starts at one.
+          (resource == null && request.resource.data.monthCount == 1)
+          || (resource != null && (
+            // Same month: exactly one more than it was.
+            (request.resource.data.monthKey == resource.data.get('monthKey', '')
+              && request.resource.data.monthCount == resource.data.get('monthCount', 0) + 1)
+            // A new month starts at one.
+            || (request.resource.data.monthKey != resource.data.get('monthKey', '')
+              && request.resource.data.monthCount == 1)
+          ))
+        );
+      allow delete: if false;
+    }
+
     // The public clinic directory: only the fields a visitor needs, readable by anyone.
     match /clinicDirectory/{c} {
       allow get, list: if true;
@@ -251,7 +303,8 @@ service cloud.firestore {
           && get(clinicPath(c)).data.status == 'active'))
         && request.resource.data.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'address',
                                                  'mapsUrl', 'updatedAt',
-                                                 'slotMinutes', 'openFrom', 'openTo'])
+                                                 'slotMinutes', 'openFrom', 'openTo',
+                                                 'governorate', 'center'])
         && request.resource.data.id == c
         // The clinic's mobile is not part of the public card any more: patients never see it,
         // and the number stays on clinics/{c}, which only the clinic and the admin can read.
@@ -310,6 +363,10 @@ service cloud.firestore {
         && request.resource.data.status == 'requested'
         && request.resource.data.turn == null
         && request.resource.data.slotAt > request.time.toMillis()
+        // The commission tier is the clinic's own count for the month, taken from the counter
+        // in this same batch, so the tier cannot be claimed from a number the writer made up.
+        && (!('commissionIndex' in request.resource.data)
+            || request.resource.data.commissionIndex == getAfter(/databases/$(database)/documents/clinicCounters/$(c)).data.monthCount)
         // A new booking always names its doctor, and the lock it holds is that doctor's slot.
         && 'doctorId' in request.resource.data
         && getAfter(slotPathFor(c, request.resource.data)).data.bookingId == id
@@ -326,6 +383,10 @@ service cloud.firestore {
         && request.resource.data.updatedAt >= resource.data.updatedAt
         && request.resource.data.slotAt == resource.data.slotAt
         && request.resource.data.slotId == resource.data.slotId
+        // What a booking cost and what it owed is fixed for its lifetime. A correction is a new
+        // entry, never an edit of the amount.
+        && (!('pricePiastres' in resource.data) || request.resource.data.pricePiastres == resource.data.pricePiastres)
+        && (!('commissionPiastres' in resource.data) || request.resource.data.commissionPiastres == resource.data.commissionPiastres)
         && getAfter(historyPath(c, id, request.resource.data.updatedAt)).data.actor == request.auth.uid
         && getAfter(historyPath(c, id, request.resource.data.updatedAt)).data.to == request.resource.data.status
         && (
@@ -358,7 +419,44 @@ service cloud.firestore {
           // an admin can correct a record, and it is attributed to the admin
           || isAdmin()
         );
+      // The visit lifecycle transitions are not deployed yet: they were written but every
+      // update was refused in the probe, so they are held back until the cause is isolated.
       allow delete: if false;
+    }
+
+    // What happened to a booking, one immutable event per fact. Creates only, so the state of a
+    // visit is the newest events rather than an edit of the booking, and nothing can be deleted.
+    match /clinics/{c}/bookings/{b}/events/{eventId} {
+      allow get, list: if signed()
+        && (staff(c) || isAdmin() || get(bookingPath(c, b)).data.createdBy == request.auth.uid);
+      allow create: if signed()
+        && request.resource.data.keys().hasOnly(['type', 'at', 'by', 'role', 'reason', 'amountPiastres'])
+        && request.resource.data.keys().hasAll(['type', 'at', 'by', 'role'])
+        && request.resource.data.type in ['arrived', 'examined', 'no_show', 'dispute', 'paid']
+        && request.resource.data.at is int
+        && request.resource.data.by == request.auth.uid
+        && eventId == string(request.resource.data.at)
+        && request.resource.data.role in ['patient', 'doctor', 'receptionist', 'admin']
+        && (!('reason' in request.resource.data)
+            || (request.resource.data.reason is string && request.resource.data.reason.size() <= 200))
+        && (!('amountPiastres' in request.resource.data)
+            || (request.resource.data.amountPiastres is int
+                && request.resource.data.amountPiastres >= 0
+                && request.resource.data.amountPiastres <= 100000000))
+        && (
+          // The patient records only their own arrival, on their own booking.
+          (request.resource.data.type == 'arrived'
+            && request.resource.data.role == 'patient'
+            && get(bookingPath(c, b)).data.createdBy == request.auth.uid)
+          // The clinic records what happened at the visit.
+          || (request.resource.data.type in ['examined', 'no_show', 'dispute', 'paid']
+            && staff(c)
+            && request.resource.data.role in ['doctor', 'receptionist'])
+        )
+        // A no-show or a dispute has to say why.
+        && (request.resource.data.type in ['arrived', 'examined', 'paid']
+            || (request.resource.data.reason is string && request.resource.data.reason.size() >= 3));
+      allow update, delete: if false;
     }
 
     // Append-only audit trail for one booking.
@@ -604,6 +702,22 @@ service cloud.firestore {
       allow update: if isService()
         && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'handledAt'])
         && request.resource.data.status in ['sent', 'failed', 'skipped'];
+      allow delete: if false;
+    }
+
+    // ---------- where a patient lives: governorate and markaz from Egypt's divisions ----------
+    match /patientProfiles/{uid} {
+      allow get: if signed() && (request.auth.uid == uid || isAdmin());
+      allow list: if isAdmin();
+      allow create, update: if signed()
+        && request.auth.uid == uid
+        && request.resource.data.keys().hasOnly(['governorate', 'center', 'updatedAt'])
+        && request.resource.data.keys().hasAll(['governorate', 'center', 'updatedAt'])
+        && request.resource.data.governorate is string && request.resource.data.governorate.size() > 0
+        && request.resource.data.governorate.size() <= 32
+        && request.resource.data.center is string && request.resource.data.center.size() > 0
+        && request.resource.data.center.size() <= 32
+        && request.resource.data.updatedAt is int;
       allow delete: if false;
     }
 

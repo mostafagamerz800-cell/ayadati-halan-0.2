@@ -1,6 +1,6 @@
 import { chromium } from "playwright";
 import { readFileSync, writeFileSync, mkdirSync } from "node:fs";
-const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const BASE = process.env.WALK_BASE || "https://mostafagamerz800-cell.github.io/ayadati-preview/";
 const OUT = "/downloads/ayadati-two-doctors"; mkdirSync(OUT, { recursive: true });
 const AT = readFileSync("/tmp/at.txt", "utf8").trim();
 const KEY = "AIzaSyBIDxmLw7IlaCZNnCtcD2uOq6wZIRGzP7A", PROJ = "calm-plate-hkm2h";
@@ -31,6 +31,11 @@ try {
   await doc.locator("#clinic-name").fill("عيادة الثنائي");
   await doc.locator("#clinic-doctor").fill("سامي عبد الله");
   await doc.locator("#clinic-specialty").selectOption({ index: 1 });
+  await doc.locator("#clinic-governorate").selectOption("EG13");
+  await doc.waitForTimeout(600);
+  const centers = await doc.locator("#clinic-center option").evaluateAll((n) => n.length);
+  await doc.locator("#clinic-center").selectOption({ index: 1 });
+  say(`clinic location: governorate EG13, centers offered=${centers}`);
   await doc.locator("#clinic-address").fill("شارع التحرير " + stamp);
   await doc.locator("#clinic-maps").fill("https://maps.app.goo.gl/example");
   await doc.locator("#clinic-phone").fill("01012345678");
@@ -64,6 +69,10 @@ try {
   await pat.locator("#auth-name").fill("منى عبد الرحمن");
   await pat.locator("#auth-email").fill(PAT);
   await pat.locator("#auth-password").fill(PASS);
+  await pat.locator("#auth-governorate").selectOption("EG13");
+  await pat.waitForTimeout(600);
+  await pat.locator("#auth-center").selectOption({ index: 1 });
+  say(`patient location chosen: ${await pat.locator("#auth-governorate option:checked").innerText()} / ${await pat.locator("#auth-center option:checked").innerText()}`);
   await pat.locator(".auth-submit").click();
   await pat.waitForTimeout(5000);
   await pat.goto(BASE + "#/directory", { waitUntil: "load" });
@@ -79,7 +88,7 @@ try {
     if (cardText.includes(stamp)) { target = i; break; }
   }
   if (target < 0) throw new Error("this run's clinic card not found in the directory");
-  await cards.nth(target).getByRole("button", { name: "صفحة العيادة", exact: true }).click();
+  await cards.nth(target).getByRole("button", { name: "احجز مع الدكتور", exact: true }).click();
   await pat.waitForTimeout(4000);
   const hasPicker = await pat.locator("#booking-doctor").count();
   say(`doctor picker present=${hasPicker}`);

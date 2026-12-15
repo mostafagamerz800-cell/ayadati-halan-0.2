@@ -1,5 +1,6 @@
 import {PILOT} from '../lib/pilotBackend';
 import {takeSignupIntent} from '../lib/authIntent';
+import {EGYPT_GOVERNORATES, governorateOf} from '../lib/egyptLocations';
 import {portalLabels,type PortalRole} from '../lib/portalAccess';
 import React, { useState } from 'react';
 import {
@@ -39,6 +40,9 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
   const [fullName, setFullName] = useState('');
   const [role, setRole] = useState<'doctor' | 'receptionist' | 'patient'>(PILOT?'patient':'doctor');
   const [department, setDepartment] = useState('General Medicine');
+  // Where the patient lives, chosen from Egypt's own divisions at signup.
+  const [governorate, setGovernorate] = useState('');
+  const [center, setCenter] = useState('');
 
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isGoogleLoading, setIsGoogleLoading] = useState(false);
@@ -75,6 +79,10 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
         setLocalError('اكتب كلمة مرور من 6 أحرف على الأقل.');
         return;
       }
+      if (portal === 'patient' && (!governorate || !center)) {
+        setLocalError('اختار المحافظة والمركز اللي ساكن فيهم.');
+        return;
+      }
     } else if (!email.trim() || !password.trim()) {
       setLocalError(AUTH_ERROR_MESSAGE);
       return;
@@ -88,6 +96,8 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
           name: defaultName,
           role,
           department: department.trim() || (role === 'receptionist' ? 'Front Desk & Billing' : 'General Medicine'),
+          governorate,
+          center,
         });
         setSuccessNotice('تم إنشاء الحساب. بعتنالك إيميل تأكيد على العنوان ده. جاري فتح بوابتك...');
       } else {
@@ -201,6 +211,22 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
               </div></fieldset>}
               <label htmlFor="auth-name">الاسم الكامل <span className="auth-optional">اختياري</span></label>
               <input id="auth-name" name="name" autoComplete="name" value={fullName} onChange={e => setFullName(e.target.value)} placeholder="اسمك الكامل" />
+              {isSignUp && portal === 'patient' && (
+                <>
+                  <label htmlFor="auth-governorate">المحافظة</label>
+                  <select id="auth-governorate" name="governorate" value={governorate}
+                    onChange={(e) => { setGovernorate(e.target.value); setCenter(''); }}>
+                    <option value="">اختار المحافظة</option>
+                    {EGYPT_GOVERNORATES.map((g) => (<option key={g.id} value={g.id}>{g.name}</option>))}
+                  </select>
+                  <label htmlFor="auth-center">المركز</label>
+                  <select id="auth-center" name="center" value={center}
+                    onChange={(e) => setCenter(e.target.value)} disabled={!governorate}>
+                    <option value="">{governorate ? 'اختار المركز' : 'اختار المحافظة الأول'}</option>
+                    {(governorateOf(governorate)?.centers || []).map((c) => (<option key={c.id} value={c.id}>{c.name}</option>))}
+                  </select>
+                </>
+              )}
               {!PILOT && <><label htmlFor="auth-department">القسم / التخصص</label>
               <input id="auth-department" name="department" value={department} onChange={e => setDepartment(e.target.value)} /></>}
             </>}

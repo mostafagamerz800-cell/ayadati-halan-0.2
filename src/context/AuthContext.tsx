@@ -33,6 +33,10 @@ export interface SignupOptions {
   name?: string;
   role?: 'doctor' | 'receptionist' | 'patient' | 'admin' | string;
   department?: string;
+  /** The governorate the patient lives in, from Egypt's official divisions. */
+  governorate?: string;
+  /** The markaz/qism inside that governorate. */
+  center?: string;
 }
 
 export interface AuthContextType {
@@ -259,7 +263,14 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
       await sendEmailVerification(user).catch((verifyErr) => {
         console.warn('Could not send the verification email:', verifyErr);
       });
-      if(PILOT) {const name=(options?.name||email.split('@')[0]).slice(0,100);await updateProfile(user,{displayName:name});if(auth.currentUser?.uid===user.uid)setCurrentUser(previous=>previous?.uid===user.uid?{...previous,name}:previous);return;}
+      if(PILOT) {const name=(options?.name||email.split('@')[0]).slice(0,100);await updateProfile(user,{displayName:name});
+        // A patient's home area lives in its own small document, so the clinic pointer rule
+        // keeps its narrow shape and the patient still has an area for the nearest sort.
+        if(options?.governorate&&options?.center){
+          await setDoc(doc(db,'patientProfiles',user.uid),{governorate:String(options.governorate).slice(0,32),center:String(options.center).slice(0,32),updatedAt:Date.now()},{merge:true})
+            .catch((e)=>{console.warn('patient location not saved:',e);});
+        }
+        if(auth.currentUser?.uid===user.uid)setCurrentUser(previous=>previous?.uid===user.uid?{...previous,name}:previous);return;}
 
       // 2. Prepare user profile fields (default role: "doctor", name: email prefix)
       const emailPrefix = email.includes('@') ? email.split('@')[0] : 'User';

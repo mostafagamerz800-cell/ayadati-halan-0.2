@@ -1,0 +1,11 @@
+import { chromium } from "playwright";
+const BASE = "https://mostafagamerz800-cell.github.io/ayadati-preview/";
+const b = await chromium.launch({ executablePath: "/usr/bin/google-chrome-stable", headless: true, args: ["--no-sandbox"] });
+const p = await (await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, locale: "ar-EG", timezoneId: "Africa/Cairo" })).newPage();
+await p.goto(BASE + "#/directory", { waitUntil: "load" });
+await p.waitForTimeout(6000);
+const txt = (await p.locator("body").innerText()).replace(/\s+/g, " ");
+console.log("subheading present=" + txt.includes("كل دكتور هنا بياناته من ملف العيادة اللي هو مسجل فيها."));
+console.log("button=" + JSON.stringify(await p.locator(".clinic-card button").evaluateAll((n) => n.map((x) => x.innerText.trim()))));
+await p.screenshot({ path: "/downloads/ayadati-reception/04-directory-final.png", fullPage: true });
+await b.close();

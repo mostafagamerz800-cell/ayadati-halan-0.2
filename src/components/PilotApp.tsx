@@ -169,6 +169,8 @@ export function PilotApp() {
       <PilotNotice />
       {currentUser && !showingAuthForm && (
         <div className="pilot-messages-bar" dir="rtl">
+          {/* A patient needs one visible way into the directory; it used to be reachable by URL only. */}
+          {pilotRole() === "patient" && <a href="#/directory">احجز مع دكتور</a>}
           <a href="#/messages">الرسائل</a>
           <a href="#/feedback">رأيك</a>
           {(pilotRole() === "doctor" || pilotRole() === "receptionist") && <a href="#/notices">الإعلانات</a>}
@@ -409,6 +411,9 @@ export function PilotApp() {
         ) : (
           <>
             <PortalGateway onChoose={choose} />
+            <p className="billing-gateway-link" dir="rtl">
+              <a href="#/directory">مريض وتدور على دكتور؟ دليل الدكاترة</a>
+            </p>
             <p className="billing-gateway-link" dir="rtl">
               <a href="#/billing">محاسبة الدكاترة بالحجز — صفحة الفواتير</a>
             </p>
