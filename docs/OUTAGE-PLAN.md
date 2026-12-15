@@ -65,6 +65,12 @@ counted when that id appears.
    person saying "it does not work".
 2. **No backups and no staging.** There is one project and one database. A bad write or a bad
    migration cannot be undone from a copy. This is money and console work (Blaze), parked.
+   The free workaround was tried on 15 Dec 2026 and is not enough: walking every collection and
+   subcollection through the REST API to write a JSON copy (`/tmp/export-db.py`) did not get
+   through the `clinics` collection in 100 seconds, because each clinic, booking, thread and
+   history entry is its own listing call. It is fine for pulling one clinic by hand; it is not a
+   backup. The real answer is `gcloud firestore export` on a schedule, or a scheduled Cloud
+   Function, and both need Blaze.
 3. **No status page or scheduled notice.** Patients and clinics learn about an outage by trying.
 4. **Reads do not time out as cleanly as writes.** A blocked (rather than offline) network can
    leave a list loading for longer than the 12-second write cutoff.
