@@ -58,8 +58,11 @@ export function feeStateFor(
   const has = (type: VisitEvent['type']) => events.some((e) => e.type === type);
   if (booking.status === 'cancelled') return 'waived';
   if (has('dispute')) return 'disputed';
+  // A no-show claimed against a patient who said they arrived is a dispute: the fee stands until
+  // the admin decides, and the clinic cannot clear it by marking everyone absent.
+  if (has('no_show') && has('arrived')) return 'disputed';
   if (has('examined') || has('arrived') || has('paid')) return 'due';
-  if (has('no_show')) return has('arrived') ? 'disputed' : 'waived';
+  if (has('no_show')) return 'waived';
   return booking.slotAt && booking.slotAt <= now ? 'due' : 'upcoming';
 }
 

@@ -38,6 +38,7 @@ import {
   confirmPilot,
   callPilot,
   finishPilot,
+  recordVisitEvent,
   updatePilotBooking,
   cancelPilotBooking,
   loadIsAdmin,
@@ -516,6 +517,7 @@ export function PilotApp() {
           key={currentUser.uid}
           {...common}
           onCancel={(id) => void run(() => cancelPilotBooking(id))}
+          onArrived={(id, clinic) => void run(() => recordVisitEvent(id, { type: "arrived" }, clinic))}
         />
       ) : role === "receptionist" ? (
         <ReceptionPortal
@@ -525,6 +527,9 @@ export function PilotApp() {
           onStatus={(id, status) =>
             void run(() => updatePilotBooking(id, { status }))
           }
+          onExamined={(id) => void run(() => recordVisitEvent(id, { type: "examined" }))}
+          onNoShow={(id, reason) => void run(() => recordVisitEvent(id, { type: "no_show", reason }))}
+          onPaid={(id, piastres) => void run(() => recordVisitEvent(id, { type: "paid", amountPiastres: piastres }))}
         />
       ) : (
         <DoctorPortal
@@ -532,6 +537,9 @@ export function PilotApp() {
           {...common}
           onCall={() => void run(callPilot)}
           onFinish={(id) => void run(() => finishPilot(id))}
+          onExamined={(id) => void run(() => recordVisitEvent(id, { type: "examined" }))}
+          onNoShow={(id, reason) => void run(() => recordVisitEvent(id, { type: "no_show", reason }))}
+          onPaid={(id, piastres) => void run(() => recordVisitEvent(id, { type: "paid", amountPiastres: piastres }))}
         />
       )}
     </div>

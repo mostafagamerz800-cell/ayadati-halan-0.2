@@ -248,7 +248,12 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   const monthKey=new Date().toISOString().slice(0,7);
   const monthlyIndex=(String(counterData.monthKey||'')===monthKey?Number(counterData.monthCount||0):0)+1;
   const commissionPiastresValue=commissionPiastres(COMMISSION_CONFIG,monthlyIndex,pricePiastres);
-  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'requested',turn:null,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
+  // No approval step: the booking arrives confirmed and takes the next turn from the clinic's
+  // counter, which moves in the same batch so two patients cannot take the same number.
+  const turnRef=doc(db,`${baseFor(target)}/meta/turnCounter`);
+  const turnSnap=await getDoc(turnRef).catch(()=>null);
+  const turn=turnSnap&&turnSnap.exists()?Number(turnSnap.data().next||1):1;
+  const b:MvpBooking={id:ref.id,name:data.name.trim().slice(0,100),type:data.type,date:data.date,note:'',status:'confirmed',turn,createdBy:owner,createdAt:now,updatedAt:now,lastActor:user.uid,slotId:data.slotId,slotAt:data.slotAt};
   // One batch: the booking, the slot lock that stops a double booking, the contact card
   // that only reception can read, and the PII-free alert the notification worker sees.
   const batch=writeBatch(db);
@@ -257,6 +262,7 @@ export async function addPilotBooking(data:BookingDraft,targetClinicId?:string,f
   // The counter moves in the same batch as the booking, so the fee a booking owes is decided
   // once and cannot be recomputed later from a different number.
   batch.set(counterRef,{monthKey,monthCount:monthlyIndex,updatedAt:now},{merge:true});
+  batch.set(turnRef,{next:turn+1,lastBookingId:ref.id});
   batch.set(doc(db,`${baseFor(target)}/slots/${slotDocId(data.doctorId,data.slotId)}`),{bookingId:ref.id,slotAt:data.slotAt,createdAt:now,doctorId:data.doctorId,slotId:data.slotId});
   if(phone){
    batch.set(doc(db,`${baseFor(target)}/bookings/${ref.id}/private/contact`),{phone,updatedAt:now});
@@ -317,6 +323,8 @@ export type VisitEventDoc = { type: 'arrived' | 'examined' | 'no_show' | 'disput
 export async function recordVisitEvent(
   bookingId: string,
   event: { type: VisitEventDoc['type']; reason?: string; amountPiastres?: number },
+  // The booking's own clinic: a patient's session clinic is not necessarily where they booked.
+  atClinic?: string,
 ): Promise<void> {
   const user = auth.currentUser;
   if (!user) throw Error('Sign in first');
@@ -325,7 +333,9 @@ export async function recordVisitEvent(
   const payload: Record<string, unknown> = { type: event.type, at, by: user.uid, role };
   if (event.reason) payload.reason = event.reason.trim().slice(0, 200);
   if (typeof event.amountPiastres === 'number') payload.amountPiastres = Math.max(0, Math.round(event.amountPiastres));
-  await setDoc(doc(db, `${base()}/bookings/${bookingId}/events/${at}`), payload);
+  const target = atClinic || clinicId;
+  if (!target) throw Error('No clinic for this booking');
+  await setDoc(doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`), payload);
 }
 
 /** Every visit event for one booking, newest first. */

@@ -55,7 +55,47 @@ type Common = {
   onClinic: () => void;
   /** Present in the pilot: a patient can cancel their own future appointment. */
   onCancel?: (id: string) => void;
+  /** The patient says they are at the clinic. Protects them from a wrong no-show mark. */
+  onArrived?: (id: string, clinicId: string) => void;
+  /** The clinic says the visit happened. */
+  onExamined?: (id: string) => void;
+  /** The clinic says the patient did not come, with a reason. */
+  onNoShow?: (id: string, reason: string) => void;
+  /** Cash the clinic took for this visit, in piastres. */
+  onPaid?: (id: string, piastres: number) => void;
 };
+/** The visit actions, the same for reception and the doctor: examined, no-show, cash. */
+function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }) {
+  const price = Number((booking as unknown as { pricePiastres?: number }).pricePiastres || 0);
+  return (
+    <div className="portal-row-actions" dir="rtl" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
+      {props.onExamined && (
+        <button className="portal-button primary" type="button" disabled={props.busy} onClick={() => props.onExamined!(booking.id)}>
+          تم الكشف
+        </button>
+      )}
+      {props.onNoShow && (
+        <button
+          className="portal-button"
+          type="button"
+          disabled={props.busy}
+          onClick={() => {
+            const reason = window.prompt("اكتب سبب عدم الحضور (مطلوب):", "");
+            if (reason && reason.trim().length >= 3) props.onNoShow!(booking.id, reason.trim());
+          }}
+        >
+          لم يحضر
+        </button>
+      )}
+      {props.onPaid && (
+        <button className="portal-button" type="button" disabled={props.busy} onClick={() => props.onPaid!(booking.id, price)}>
+          تحصيل نقدي
+        </button>
+      )}
+    </div>
+  );
+}
+
 type ReceptionProps = Common & {
   onConfirm: (id: string) => void;
   onStatus: (id: string, status: "arrived" | "cancelled" | "no-show") => void;
@@ -519,6 +559,16 @@ export function PatientPortal(props: Common) {
                       </div>
                       <Badge booking={b} />
                     </div>
+                    {props.onArrived && b.status !== "cancelled" && (
+                      <button
+                        className="portal-button"
+                        type="button"
+                        disabled={props.busy}
+                        onClick={() => props.onArrived!(b.id, String((b as unknown as { clinicId?: string }).clinicId || ""))}
+                      >
+                        أنا وصلت
+                      </button>
+                    )}
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
                       (b.slotAt || 0) > Date.now() && (
@@ -654,15 +704,7 @@ export function ReceptionPortal(props: ReceptionProps) {
                   <Badge booking={b} />
                 </div>
                 <div className="portal-row-actions">
-                  {b.status === "requested" && (
-                    <button
-                      className="portal-button primary"
-                      disabled={props.busy}
-                      onClick={() => props.onConfirm(b.id)}
-                    >
-                      تأكيد الطلب
-                    </button>
-                  )}
+                  {/* No approval step: a booking is confirmed when the patient submits it. */}
                   {b.status === "confirmed" && (
                     <button
                       className="portal-button primary"
@@ -691,6 +733,7 @@ export function ReceptionPortal(props: ReceptionProps) {
                     </button>
                   )}
                 </div>
+                <VisitActions booking={b} props={props} />
               </article>
             ))}
           </div>
@@ -814,6 +857,7 @@ export function DoctorPortal(props: DoctorProps) {
                     </div>
                     <Badge booking={b} />
                   </div>
+                  <VisitActions booking={b} props={props} />
                 </article>
               ))}
             </div>
