@@ -57,7 +57,7 @@ and the app walk `qa/pilot/walk-chat-booking.mjs` instead.
 | 22 | Reads grow with history | Not started. |
 | 23 | The rules do the queue work | Unchanged, and attribution adds a few document reads per write. Rule `get()` calls are billed as reads, so this needs measuring before clinics are onboarded. |
 | 24 | One counter document per clinic | Not started. |
-| 25 | No indexes, no CI, no observability | Half done: `firestore.indexes.json` and a CI workflow that typechecks and runs the rules tests. No monitoring or error reporting. |
+| 25 | No indexes, no CI, no observability | Half done: `firestore.indexes.json` exists, and the typecheck plus the rules tests are run by hand before each push. The CI workflow was removed from the repo on 15 Dec 2026: the backup remote refuses any push that contains a workflow file without `workflow` scope, so a repo with CI in it could not be backed up at all. No monitoring or error reporting. |
 | 26 | Legacy weight and a second project | Not started. |
 
 ## At millions
