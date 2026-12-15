@@ -373,7 +373,30 @@ export async function recordVisitEvent(
   if (typeof event.amountPiastres === 'number') payload.amountPiastres = Math.max(0, Math.round(event.amountPiastres));
   const target = atClinic || clinicId;
   if (!target) throw Error('No clinic for this booking');
-  await setDoc(doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`), payload);
+  const eventRef = doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`);
+  if (event.type !== 'examined') {
+    await setDoc(eventRef, payload);
+    return;
+  }
+  // An examined visit is stamped on the booking itself, in the same batch as its event. The
+  // stamp is what the database rules read before they let the patient rate the visit, so a
+  // rating can never land on a visit the clinic did not examine.
+  const bookingRef = doc(db, `clinics/${target}/bookings/${bookingId}`);
+  const snap = await getDoc(bookingRef);
+  const row = snap.exists() ? (snap.data() as { status?: string; turn?: number }) : {};
+  const status = String(row.status || 'confirmed');
+  const batch = writeBatch(db);
+  batch.set(eventRef, payload);
+  batch.update(bookingRef, { examinedAt: at, updatedAt: at, lastActor: user.uid });
+  batch.set(doc(db, `clinics/${target}/bookings/${bookingId}/history/${at}`), {
+    at,
+    actor: user.uid,
+    actorRole: role === 'receptionist' ? 'receptionist' : 'doctor',
+    from: status,
+    to: status,
+    turn: Number(row.turn || 0) || null,
+  });
+  await batch.commit();
 }
 
 /** Every visit event for one booking, newest first. */

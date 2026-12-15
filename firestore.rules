@@ -423,6 +423,14 @@ service cloud.firestore {
             || (resource.data.status == 'in-consult' && request.resource.data.status == 'done'
               && get(room(c)).data.currentInConsult == id && getAfter(room(c)).data.currentInConsult == null)
           ))
+          // staff records that the visit was examined: a one-time stamp, nothing else moves
+          || ((role(c, 'doctor') || role(c, 'receptionist'))
+            && request.resource.data.status == resource.data.status
+            && request.resource.data.turn == resource.data.turn
+            && !('examinedAt' in resource.data)
+            && 'examinedAt' in request.resource.data
+            && request.resource.data.examinedAt is int
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['examinedAt', 'updatedAt', 'lastActor']))
           // an admin can correct a record, and it is attributed to the admin
           || isAdmin()
         );
@@ -659,7 +667,11 @@ service cloud.firestore {
         && request.resource.data.note is string && request.resource.data.note.size() <= 300
         && request.resource.data.at is int
         && exists(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId))
-        && get(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId)).data.createdBy == request.auth.uid;
+        && get(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId)).data.createdBy == request.auth.uid
+        // The visit has to carry the clinic's own examined stamp. Without it a patient could
+        // rate an appointment that never happened.
+        && 'examinedAt' in get(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId)).data
+        && get(/databases/$(database)/documents/clinics/$(c)/bookings/$(bookingId)).data.examinedAt is int;
       allow update, delete: if false;
     }
 

@@ -1,7 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ensureMyThread } from "../lib/threads";
 import { myRating, rateVisit, type Rating } from "../lib/ratings";
-import { visitEvents } from "../lib/pilotBackend";
 import { pilotClinicName } from "../lib/pilotBackend";
 import { requestSignup } from "../lib/authIntent";
 import {
@@ -100,19 +99,17 @@ function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }
 }
 
 /** The stars for one visit. They appear only after the clinic recorded that it examined it. */
-function RateVisit({ clinicId, bookingId, doctorId }: { clinicId: string; bookingId: string; doctorId: string }) {
-  const [examined, setExamined] = useState<boolean | null>(null);
+function RateVisit({ clinicId, bookingId, doctorId, examinedAt }: { clinicId: string; bookingId: string; doctorId: string; examinedAt?: number }) {
+  // The clinic's own examined stamp is the gate, the same field the database rules read, so the
+  // stars never appear where a write would be refused.
+  const examined = typeof examinedAt === "number" && examinedAt > 0;
   const [rating, setRating] = useState<Rating | null>(null);
   const [busy, setBusy] = useState(false);
   useEffect(() => {
     let live = true;
-    void (async () => {
-      const events = await visitEvents(clinicId, bookingId);
-      const mine = await myRating(clinicId, bookingId);
-      if (!live) return;
-      setExamined(events.some((event) => event.type === "examined"));
-      setRating(mine);
-    })();
+    void myRating(clinicId, bookingId).then((mine) => {
+      if (live) setRating(mine);
+    });
     return () => {
       live = false;
     };
@@ -648,6 +645,7 @@ export function PatientPortal(props: Common) {
                       clinicId={(b as unknown as { clinicId?: string }).clinicId || ""}
                       bookingId={b.id}
                       doctorId={(b as unknown as { doctorId?: string }).doctorId || ""}
+                      examinedAt={(b as unknown as { examinedAt?: number }).examinedAt}
                     />
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
