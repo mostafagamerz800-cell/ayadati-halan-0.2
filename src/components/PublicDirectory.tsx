@@ -110,7 +110,15 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       .then((rows) => {
         if (!live) return;
         setDoctors(rows);
-        setDoctorId((current) => (current && rows.some((r) => r.id === current) ? current : rows.length === 1 ? rows[0].id : ""));
+        setDoctorId((current) =>
+          current && rows.some((r) => r.id === current)
+            ? current
+            : rows.length === 1
+              ? rows[0].id
+              : // A patient cannot list the clinic's doctors, but the public card names the one
+                // they came here for, so the picker still knows whose schedule to read.
+                String((open as unknown as { doctorId?: string }).doctorId || ""),
+        );
       })
       .catch(() => {
         if (live) setDoctors([]);

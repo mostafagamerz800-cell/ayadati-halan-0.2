@@ -21,7 +21,9 @@ try {
   await o.waitForTimeout(6000);
   console.log("schedule fields=" + (await o.locator("#profile-open-from").count()) + (await o.locator("#profile-slot-minutes").count()) + (await o.locator(".clinic-day").count()));
   await o.locator("#profile-slot-minutes").selectOption("10");
-  await o.locator("#day-الجمعة").click();
+  if ((await o.locator("#day-الجمعة").getAttribute("aria-pressed")) !== "true") {
+    await o.locator("#day-الجمعة").click();
+  }
   await o.waitForTimeout(400);
   console.log("friday marked closed=" + (await o.locator("#day-الجمعة").getAttribute("aria-pressed")));
   await o.getByRole("button", { name: "احفظ بيانات العيادة", exact: true }).click();
@@ -35,7 +37,9 @@ try {
   await signIn(p, c.eP, c.pP);
   await p.goto(BASE + "#/directory", { waitUntil: "load" });
   await p.waitForTimeout(7000);
-  await p.getByRole("button", { name: /احجز مع الدكتور/ }).first().click();
+  const walkCard = p.locator("article").filter({ hasText: "شارع الجيش" }).first();
+  console.log("walk card=" + (await walkCard.count()));
+  await walkCard.getByRole("button", { name: /احجز مع الدكتور/ }).click();
   await p.waitForTimeout(5000);
   await p.locator("#booking-day").fill(friday);
   await p.waitForTimeout(6000);

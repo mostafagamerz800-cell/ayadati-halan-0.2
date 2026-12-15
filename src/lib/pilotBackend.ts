@@ -186,6 +186,15 @@ export async function clinicClosedDays(targetClinicId?:string):Promise<number[]>
 }
 export async function clinicHours(targetClinicId?:string):Promise<{slotMinutes:number;openFrom:string;openTo:string}>{
  const target=targetClinicId||clinicId;
+ // The clinic's own document first: it is the schedule the owner edits. The public listing is
+ // only a fallback, because a clinic that has not published a card yet still takes bookings.
+ try{
+  const own=await getDoc(doc(db,`clinics/${target}`));
+  if(own.exists()){
+   const d=own.data() as {slotMinutes?:unknown;openFrom?:unknown;openTo?:unknown};
+   return{slotMinutes:Number(d.slotMinutes)||20,openFrom:String(d.openFrom||'09:00'),openTo:String(d.openTo||'17:00')};
+  }
+ }catch{/* fall through to the public listing */}
  try{
   const snap=await getDoc(doc(db,`clinicDirectory/${target}`));
   if(snap.exists()){const d=snap.data();return{slotMinutes:Number(d.slotMinutes)||20,openFrom:String(d.openFrom||'09:00'),openTo:String(d.openTo||'17:00')};}
@@ -198,10 +207,12 @@ export async function availableSlots(date:string,targetClinicId?:string,doctorId
  if(!/^[0-9]{4}-[0-9]{2}-[0-9]{2}$/.test(date))return [];
  const target=targetClinicId||clinicId;
  const doctor=doctorId?await clinicDoctor(target,doctorId):null;
- const hours=doctor?{slotMinutes:doctor.slotMinutes,openFrom:doctor.openFrom,openTo:doctor.openTo}:await clinicHours(target);
- const {slotMinutes,openFrom,openTo}=hours;
- // A weekday the clinic is closed on has no times at all, whatever the hours say.
- const closed=new Set<number>(doctor&&Array.isArray((doctor as {closedDays?:number[]}).closedDays)?((doctor as {closedDays?:number[]}).closedDays as number[]):await clinicClosedDays(target));
+ // The schedule comes from the doctor's own document, which is the one thing about a clinic a
+ // patient is allowed to read. Without it there is no schedule to trust, so the picker offers
+ // nothing: an empty list is honest, a made-up 09:00-17:00 would put a patient in a closed clinic.
+ if(!doctor)return [];
+ const {slotMinutes,openFrom,openTo}=doctor;
+ const closed=new Set<number>(Array.isArray((doctor as {closedDays?:number[]}).closedDays)?((doctor as {closedDays?:number[]}).closedDays as number[]):[]);
  const [yy,mm,dd]=date.split('-').map(Number);
  if(closed.has(new Date(yy,mm-1,dd).getDay()))return [];
  const [fh,fm]=openFrom.split(':').map(Number);
