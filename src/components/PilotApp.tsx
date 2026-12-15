@@ -18,6 +18,8 @@ import { DashboardScreen } from "./DashboardScreen";
 import { LandingScreen } from "./LandingScreen";
 import { LoadingScreen } from "./LoadingScreen";
 import { BottomNav } from "./BottomNav";
+import { ConfirmBar } from "./ConfirmBar";
+import { askConfirm } from "../lib/confirm";
 import { NotificationsScreen } from "./NotificationsScreen";
 import { unreadCount, watchFeed, type FeedItem } from "../lib/feed";
 import { Bell } from "lucide-react";
@@ -148,6 +150,16 @@ export function PilotApp() {
     window.scrollTo(0, 0);
   };
   const choose = (role: PortalRole) => go(portalPaths[role]);
+  // Every path that signs out goes through here first: nothing ends a session on one tap.
+  const confirmLeave = () =>
+    askConfirm({
+      message: "متأكد إنك عايز تخرج من الحساب؟",
+      detail: "هترجع لصفحة البداية، وهتحتاج تسجل دخولك تاني.",
+      confirmLabel: "أيوه، اخرج",
+      cancelLabel: "لأ، خليك",
+      onConfirm: leave,
+    });
+
   const leave = () => {
     void logout()
       .then(() => go("#/portals"))
@@ -194,6 +206,7 @@ export function PilotApp() {
         // phone app keeps its tabs. Nothing floats above the header.
         <BottomNav role={pilotRole()} route={route} />
       )}
+      <ConfirmBar />
       {error && (!showingAuthForm || loading) && (
         <aside dir="rtl" className="p-3" role="alert">
           {error}
@@ -264,7 +277,7 @@ export function PilotApp() {
     return (
       <>
         {chrome}
-        <AdminPortal onBack={() => go("#/portals")} onLogout={leave} />
+        <AdminPortal onBack={() => go("#/portals")} onLogout={confirmLeave} />
       </>
     );
   }
@@ -284,7 +297,7 @@ export function PilotApp() {
         {currentUser && <ClinicRequestScreen
           signedIn={!!currentUser}
           onChangePortal={() => go("#/portals")}
-          onLogout={leave}
+          onLogout={confirmLeave}
           onPortals={() => go("#/portals")}
         />}
       </>
@@ -360,7 +373,7 @@ export function PilotApp() {
       <>
         <ThemeToggle />
         {chrome}
-        <SettingsScreen role={pilotRole()} onBack={() => go("#/portals")} onSignOut={leave} />
+        <SettingsScreen role={pilotRole()} onBack={() => go("#/portals")} onSignOut={confirmLeave} />
       </>
     );
   if (route.startsWith("#/messages")) {
@@ -421,7 +434,7 @@ export function PilotApp() {
           lang={lang}
           onToggleLanguage={() => setLang(lang === "ar" ? "en" : "ar")}
           onDirectory={() => go("#/portals")}
-          onLogout={currentUser ? leave : () => go("#/portals")}
+          onLogout={currentUser ? confirmLeave : () => go("#/portals")}
           onSelectPortal={(value) =>
             choose(
               value === "doctor"
@@ -497,7 +510,7 @@ export function PilotApp() {
           requested={requested!}
           assigned={role}
           onAssigned={() => choose(role)}
-          onLogout={leave}
+          onLogout={confirmLeave}
         />
       </>
     );
@@ -520,7 +533,7 @@ export function PilotApp() {
     name: currentUser.name,
     rows,
     busy: busy || pilotPendingWrites(),
-    onLogout: leave,
+    onLogout: confirmLeave,
     onClinic: () => go("#/clinic/home"),
   };
   return (

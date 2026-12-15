@@ -1,5 +1,6 @@
 import { useEffect, useState, type ReactNode } from "react";
 import { ensureMyThread } from "../lib/threads";
+import { askConfirm } from "../lib/confirm";
 import { myRating, rateVisit, type Rating } from "../lib/ratings";
 import { pilotClinicName } from "../lib/pilotBackend";
 import { requestSignup } from "../lib/authIntent";
@@ -506,8 +507,15 @@ function PatientTicket({ booking: b }: { booking: MvpBooking }) {
   );
 }
 export function PatientPortal(props: Common) {
-  // Cancelling a booked appointment asks first, in place, because it cannot be undone.
-  const [confirmCancel, setConfirmCancel] = useState("");
+  // Cancelling asks through the app's one confirmation bar, because it cannot be undone.
+  const confirmCancel = (booking: MvpBooking) =>
+    askConfirm({
+      message: "متأكد إنك عايز تلغي الموعد؟",
+      detail: `${booking.name || "الموعد"} · ${booking.date || ""}`,
+      confirmLabel: "أيوه، الغِ الموعد",
+      cancelLabel: "رجوع",
+      onConfirm: () => props.onCancel?.(booking.id),
+    });
   // Talking to the clinic starts from the appointment itself, not from a page you have to find.
   const talkToClinic = async (booking: MvpBooking) => {
     // The clinic id is on the booking document; the shared booking type predates it.
@@ -650,32 +658,13 @@ export function PatientPortal(props: Common) {
                     {props.onCancel &&
                       ["requested", "confirmed"].includes(b.status) &&
                       (b.slotAt || 0) > Date.now() && (
-                        confirmCancel === b.id ? (
-                          <span className="settings-confirm-actions" id="cancel-confirm">
-                            <button
-                              className="portal-button"
-                              disabled={props.busy}
-                              id="cancel-yes"
-                              onClick={() => {
-                                setConfirmCancel("");
-                                props.onCancel?.(b.id);
-                              }}
-                            >
-                              أيوه، الغِ الموعد
-                            </button>
-                            <button className="portal-button" type="button" onClick={() => setConfirmCancel("")}>
-                              رجوع
-                            </button>
-                          </span>
-                        ) : (
-                          <button
-                            className="portal-button"
-                            disabled={props.busy}
-                            onClick={() => setConfirmCancel(b.id)}
-                          >
-                            إلغاء الموعد
-                          </button>
-                        )
+                        <button
+                          className="portal-button"
+                          disabled={props.busy}
+                          onClick={() => confirmCancel(b)}
+                        >
+                          إلغاء الموعد
+                        </button>
                       )}
                   </article>
                 ))}

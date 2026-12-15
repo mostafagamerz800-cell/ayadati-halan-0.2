@@ -209,3 +209,30 @@ body{padding-bottom:96px}
 @keyframes logo-breathe{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1.02)}}
 @media (prefers-reduced-motion: reduce){.loading-logo{animation:none;opacity:1}}
 .landing-logo{width:min(74vw,300px);height:auto;margin-bottom:6px}
+
+.app-confirm{position:fixed;inset:0;z-index:60;display:grid;place-items:center;padding:20px}
+.app-confirm-backdrop{position:absolute;inset:0;background:rgba(16,34,31,.5);border:0;cursor:pointer}
+.app-confirm-panel{position:relative;width:min(92vw,380px);background:#fff;border-radius:20px;padding:20px;
+  box-shadow:0 18px 48px rgba(16,34,31,.3);display:flex;flex-direction:column;gap:8px;text-align:right}
+.app-confirm-panel strong{font-size:1.05rem}
+.app-confirm-panel p{margin:0;font-size:.9rem;opacity:.8;line-height:1.7}
+.app-confirm-actions{display:flex;gap:10px;margin-top:6px;flex-wrap:wrap}
+
+/* The confirmation bar: it comes down over the page, in the brand's colours. */
+.confirm-layer{position:fixed;inset:0;z-index:70}
+.confirm-outside{position:absolute;inset:0;background:rgba(16,34,31,.32);border:0;cursor:pointer}
+.confirm-bar{position:absolute;inset-inline:12px;top:calc(10px + env(safe-area-inset-top));margin:0 auto;max-width:520px;
+  display:flex;align-items:center;gap:12px;justify-content:space-between;flex-wrap:wrap;
+  padding:14px 16px;border-radius:18px;color:#fff;
+  background:linear-gradient(135deg,rgba(33,79,69,.97),rgba(16,34,31,.95));
+  box-shadow:0 16px 40px rgba(16,34,31,.38);border:1px solid rgba(255,255,255,.16);
+  animation:confirm-drop .26s ease-out}
+.confirm-text{display:flex;flex-direction:column;gap:2px;min-width:0}
+.confirm-text strong{font-size:.98rem}
+.confirm-text span{font-size:.82rem;opacity:.8;line-height:1.5}
+.confirm-actions{display:flex;gap:8px}
+.confirm-yes,.confirm-no{font:inherit;font-size:.88rem;padding:9px 16px;border-radius:999px;cursor:pointer;border:1px solid transparent}
+.confirm-yes{background:#ae8735;color:#fff}
+.confirm-no{background:transparent;color:#fff;border-color:rgba(255,255,255,.4)}
+@keyframes confirm-drop{from{transform:translateY(-120%);opacity:.6}to{transform:translateY(0);opacity:1}}
+@media (prefers-reduced-motion: reduce){.confirm-bar{animation:none}}
