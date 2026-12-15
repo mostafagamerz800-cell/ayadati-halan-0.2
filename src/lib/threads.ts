@@ -12,6 +12,7 @@ import {
   where,
 } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { pushNotice } from "./feed";
 
 /**
  * The conversation between a patient and a clinic.
@@ -261,5 +262,6 @@ export async function sendPriceBroadcast(
     by: user.uid,
     recipients: sent,
   });
+  pushNotice("message", "اتبعتت رسالة للمرضى", `السعر الجديد اتبعت لـ ${sent} مريض في محادثاتهم.`);
   return { sent };
 }

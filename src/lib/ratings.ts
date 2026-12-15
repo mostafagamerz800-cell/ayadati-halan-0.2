@@ -1,5 +1,6 @@
 import { collection, doc, getDoc, getDocs, limit, onSnapshot, query, setDoc } from "firebase/firestore";
 import { auth, db } from "./firebase";
+import { pushNotice } from "./feed";
 
 export type Rating = { bookingId: string; clinicId: string; doctorId: string; stars: number; note: string; at: number };
 
@@ -17,6 +18,7 @@ export async function rateVisit(clinicId: string, bookingId: string, doctorId: s
     note: note.trim().slice(0, 300),
     at: Date.now(),
   });
+  pushNotice("rating", "تم حفظ تقييمك", `قيّمت الزيارة ${Math.round(stars)} من 5.`);
 }
 
 export async function myRating(clinicId: string, bookingId: string): Promise<Rating | null> {

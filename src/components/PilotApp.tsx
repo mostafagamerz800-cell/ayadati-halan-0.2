@@ -18,6 +18,9 @@ import { DashboardScreen } from "./DashboardScreen";
 import { LandingScreen } from "./LandingScreen";
 import { LoadingScreen } from "./LoadingScreen";
 import { BottomNav } from "./BottomNav";
+import { NotificationsScreen } from "./NotificationsScreen";
+import { unreadCount, watchFeed, type FeedItem } from "../lib/feed";
+import { Bell } from "lucide-react";
 import { NoticesScreen } from "./NoticesScreen";
 import { AdminPortal } from "./AdminPortal";
 import {
@@ -168,11 +171,24 @@ export function PilotApp() {
       }
     }
   };
+  const [feed, setFeed] = useState<FeedItem[]>([]);
+  useEffect(() => watchFeed(setFeed), []);
+  const unread = unreadCount(feed);
   const requested = portalFromHash(route);
   const showingAuthForm = !currentUser && (requested !== null || route.startsWith("#/join"));
   const chrome = (
     <>
       <PilotNotice />
+      {currentUser && !showingAuthForm && (
+        <a className="app-bell" href="#/notifications" aria-label="التنبيهات" id="app-bell">
+          <Bell size={19} />
+          {unread > 0 && (
+            <span className="app-bell-badge" id="app-bell-badge">
+              {unread > 9 ? "٩+" : unread}
+            </span>
+          )}
+        </a>
+      )}
       {currentUser && !showingAuthForm && (
         // The app's own navigation, inside the frame at the bottom of the screen, the way a
         // phone app keeps its tabs. Nothing floats above the header.
@@ -329,6 +345,14 @@ export function PilotApp() {
         <ThemeToggle />
         {chrome}
         <DashboardScreen clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
+      </>
+    );
+  if (route.startsWith("#/notifications"))
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <NotificationsScreen onBack={() => go("#/portals")} />
       </>
     );
   if (route.startsWith("#/settings"))

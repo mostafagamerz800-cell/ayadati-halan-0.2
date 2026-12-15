@@ -19,6 +19,7 @@ import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
 import { distanceKm, placePoint } from "../lib/egyptLocations";
 import { clinicRatingAverages } from "../lib/ratings";
+import { pushNotice } from "../lib/feed";
 import { ensureMyThread } from "../lib/threads";
 import type { Language } from "../lib/clinic.config";
 import "./clinic-polish.css";
@@ -174,6 +175,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       await addPilotBooking({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id, doctorId, doctorName: doctors.find((d) => d.id === doctorId)?.name || "" }, open.id);
       clearBookingDraft();
       setBooked({ day, time: slotId.slice(11) });
+      pushNotice("booking", "تم حفظ حجزك", `الميعاد ${day} الساعة ${slotId.slice(11)}.`);
       loadSlots(open.id, day, doctorId);
     } catch (err) {
       setBookingError(ar ? "الحجز ما اتحفظش. حدّث الصفحة وجرب تاني، ومفيش تأكيد قبل الحفظ." : "The booking was not saved. Refresh and try again; nothing is confirmed until it is saved.");

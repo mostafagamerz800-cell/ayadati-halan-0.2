@@ -1,6 +1,7 @@
 import {COMMISSION_CONFIG,COMMISSION_CONFIG_VERSION,commissionPiastres} from './commission';
 import {normalizeEgyptianMobile} from './egyptianMobile';
 import {onAuthStateChanged} from 'firebase/auth';
+import {pushNotice} from './feed';
 import {collection,collectionGroup,doc,getDoc,getDocFromServer,getDocs,limit,onSnapshot,orderBy,query,where,setDoc,deleteDoc,updateDoc,writeBatch,runTransaction} from 'firebase/firestore';
 import {auth,db} from './firebase';
 import type {MvpBooking} from './devSync';
@@ -373,9 +374,17 @@ export async function recordVisitEvent(
   if (typeof event.amountPiastres === 'number') payload.amountPiastres = Math.max(0, Math.round(event.amountPiastres));
   const target = atClinic || clinicId;
   if (!target) throw Error('No clinic for this booking');
+  const labels: Record<string, [string, string]> = {
+    arrived: ['المريض وصل', 'تم تسجيل وصول المريض في العيادة.'],
+    examined: ['تم الكشف', 'العيادة سجلت إن الكشف تم، والتقييم بقى متاح للمريض.'],
+    no_show: ['لم يحضر', 'تم تسجيل إن المريض ما جاش للميعاد.'],
+    dispute: ['اعتراض', 'تم تسجيل اعتراض على الزيارة.'],
+    paid: ['تحصيل نقدي', 'تم تسجيل تحصيل نقدي على الزيارة.'],
+  };
   const eventRef = doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`);
   if (event.type !== 'examined') {
     await setDoc(eventRef, payload);
+    pushNotice('visit', labels[event.type]?.[0] || 'زيارة', labels[event.type]?.[1] || 'تم تسجيل حركة على الزيارة.');
     return;
   }
   // An examined visit is stamped on the booking itself, in the same batch as its event. The
@@ -397,6 +406,7 @@ export async function recordVisitEvent(
     turn: Number(row.turn || 0) || null,
   });
   await batch.commit();
+  pushNotice('visit', labels[event.type]?.[0] || 'زيارة', labels[event.type]?.[1] || 'تم تسجيل حركة على الزيارة.');
 }
 
 /** Every visit event for one booking, newest first. */
