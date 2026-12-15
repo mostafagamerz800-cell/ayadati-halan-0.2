@@ -45,7 +45,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [mailState, setMailState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [notice, setNotice] = useState<{
     pricePiastres: number;
-    recipients: { uid: string; name: string }[];
+    recipients: { uid: string; name: string; bookingId: string }[];
     body: string;
     state: "idle" | "sending" | "sent" | "failed";
     message: string;

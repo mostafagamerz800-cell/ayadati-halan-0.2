@@ -1,5 +1,6 @@
 // Probes for the clinic-thread rules: the two boundaries (clinic vs clinic, patient vs patient),
-// forged assistant messages, and the append-only guarantee.
+// forged assistant messages, the append-only guarantee, and the booking gate on talking to a
+// clinic (a thread can only be opened by a patient who has booked there).
 import { initializeTestEnvironment, assertFails, assertSucceeds } from "@firebase/rules-unit-testing";
 import { doc, setDoc, getDoc, updateDoc, deleteDoc, collection, collectionGroup, getDocs, query, where } from "firebase/firestore";
 import { readFileSync } from "node:fs";
@@ -27,12 +28,22 @@ await env.withSecurityRulesDisabled(async (c) => {
   });
   await setDoc(doc(f, "clinics/clinic-nile/members/staff-nile"), { role: "doctor", createdAt: 1 });
   await setDoc(doc(f, "clinics/clinic-other/members/staff-other"), { role: "doctor", createdAt: 1 });
+  // Who has actually visited which clinic. PATIENT booked at Nile, OTHER booked at Other,
+  // and OTHER has never booked at Nile: that is the patient who must not be able to talk.
+  await setDoc(doc(f, "clinics/clinic-nile/bookings/bk-nile"), {
+    id: "bk-nile", name: "منى عبد الرحمن", createdBy: PATIENT, status: "confirmed",
+    clinicId: "clinic-nile", createdAt: 500, updatedAt: 500,
+  });
+  await setDoc(doc(f, "clinics/clinic-other/bookings/bk-other"), {
+    id: "bk-other", name: "سيد إبراهيم", createdBy: OTHER, status: "confirmed",
+    clinicId: "clinic-other", createdAt: 500, updatedAt: 500,
+  });
 });
 
 const as = (uid) => env.authenticatedContext(uid).firestore();
-const thread = (c, t, patientName = "منى عبد الرحمن") => ({
+const thread = (c, t, patientName = "منى عبد الرحمن", bookedVia = "bk-nile") => ({
   patientUid: t, clinicId: c, patientName, status: "open",
-  createdAt: 1000, updatedAt: 1000, lastMessageAt: 1000,
+  createdAt: 1000, updatedAt: 1000, lastMessageAt: 1000, bookedVia,
 });
 const message = (c, t, id, senderRole, senderUid, body = "السلام عليكم") => ({
   id, threadId: t, clinicId: c, senderRole, senderUid, body, createdAt: 2000, readAt: null,
@@ -48,10 +59,41 @@ const check = async (label, promise, shouldPass) => {
   }
 };
 
-// the patient opens a thread with the clinic
-await check("patient creates own thread", setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT), thread("clinic-nile", PATIENT)), true);
+// ---- the booking gate: the floating button is only the screen, this is the rule ----
+await check("patient with no booking at this clinic opens a thread",
+  setDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + OTHER), thread("clinic-nile", OTHER, "سيد إبراهيم")), false);
+await check("patient opens a thread naming a booking that is not theirs",
+  setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT),
+    { ...thread("clinic-nile", PATIENT), bookedVia: "bk-other" }), false);
+await check("patient opens a thread naming a booking that does not exist",
+  setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT),
+    { ...thread("clinic-nile", PATIENT), bookedVia: "bk-nope" }), false);
+await check("patient opens a thread with no booking named",
+  setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT),
+    { patientUid: PATIENT, clinicId: "clinic-nile", patientName: "منى", status: "open",
+      createdAt: 1000, updatedAt: 1000, lastMessageAt: 1000 }), false);
+await check("clinic opens a thread to a patient who never booked",
+  setDoc(doc(as(DOC_NILE), "clinics/clinic-nile/threads/" + OTHER),
+    { ...thread("clinic-nile", OTHER, "سيد إبراهيم"), bookedVia: "bk-other" }), false);
+await check("message into a conversation that was never opened",
+  setDoc(doc(as(OTHER), `clinics/clinic-nile/threads/${OTHER}/messages/m0`),
+    message("clinic-nile", OTHER, "m0", "patient", OTHER)), false);
+
+// the patient opens a thread with the clinic they have booked at
+await check("patient with a booking opens their thread",
+  setDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT), thread("clinic-nile", PATIENT)), true);
 await check("patient sends a message", setDoc(doc(as(PATIENT), `clinics/clinic-nile/threads/${PATIENT}/messages/m1`), message("clinic-nile", PATIENT, "m1", "patient", PATIENT)), true);
 await check("clinic replies", setDoc(doc(as(DOC_NILE), `clinics/clinic-nile/threads/${PATIENT}/messages/m2`), message("clinic-nile", PATIENT, "m2", "clinic", DOC_NILE, "وعليكم السلام")), true);
+
+// the clinic opens a conversation with a patient who did book with it (a price notice)
+await check("clinic opens a thread to a booked patient",
+  setDoc(doc(as(DOC_OTHER), "clinics/clinic-other/threads/" + OTHER), thread("clinic-other", OTHER, "سيد إبراهيم", "bk-other")), true);
+await check("clinic writes first in that thread",
+  setDoc(doc(as(DOC_OTHER), `clinics/clinic-other/threads/${OTHER}/messages/m10`), message("clinic-other", OTHER, "m10", "clinic", DOC_OTHER, "السعر اتغير")), true);
+await check("patient cannot re-point the thread at another booking",
+  updateDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT), { bookedVia: "bk-other", updatedAt: 4000 }), false);
+await check("patient moves the thread's timestamp",
+  updateDoc(doc(as(PATIENT), "clinics/clinic-nile/threads/" + PATIENT), { lastMessageAt: 4000, updatedAt: 4000 }), true);
 
 // boundary 1: another clinic
 await check("other clinic reads the thread", getDoc(doc(as(DOC_OTHER), "clinics/clinic-nile/threads/" + PATIENT)), false);
@@ -61,7 +103,8 @@ await check("other clinic writes in the thread", setDoc(doc(as(DOC_OTHER), `clin
 // boundary 2: another patient
 await check("other patient reads the thread", getDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + PATIENT)), false);
 await check("other patient writes in the thread", setDoc(doc(as(OTHER), `clinics/clinic-nile/threads/${PATIENT}/messages/m4`), message("clinic-nile", PATIENT, "m4", "patient", OTHER)), false);
-await check("other patient opens a thread named after themselves", setDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + OTHER), thread("clinic-nile", OTHER, "سيد إبراهيم")), true);
+await check("other patient opens a thread named after themselves at a clinic they did not visit",
+  setDoc(doc(as(OTHER), "clinics/clinic-nile/threads/" + OTHER), thread("clinic-nile", OTHER, "سيد إبراهيم")), false);
 
 // the patient lists only their own threads
 await check("patient lists own threads", getDocs(query(collection(as(PATIENT), "clinics/clinic-nile/threads"), where("patientUid", "==", PATIENT))), true);
@@ -88,4 +131,3 @@ await check("staff collection-group everything", getDocs(collectionGroup(as(DOC_
 
 console.log(results.join("\n"));
 console.log(`SUMMARY: ${results.filter((r) => r.startsWith("ok")).length}/${results.length} passed`);
-await env.cleanup();

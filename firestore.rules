@@ -580,9 +580,10 @@ service cloud.firestore {
     }
     function validThread(d, c, t) {
       return d.keys().hasOnly(['patientUid', 'clinicId', 'patientName', 'status',
-                               'createdAt', 'updatedAt', 'lastMessageAt'])
+                               'createdAt', 'updatedAt', 'lastMessageAt', 'bookedVia'])
         && d.keys().hasAll(['patientUid', 'clinicId', 'patientName', 'status',
                             'createdAt', 'updatedAt', 'lastMessageAt'])
+        && (!('bookedVia' in d) || (d.bookedVia is string && d.bookedVia.size() > 0))
         && d.patientUid == t
         && d.clinicId == c
         && d.patientName is string && d.patientName.size() > 0 && d.patientName.size() <= 100
@@ -610,9 +611,16 @@ service cloud.firestore {
       // have to constrain; staff list their clinic's threads.
       allow list: if signed() && (staff(c) || isAdmin()
         || resource.data.patientUid == request.auth.uid);
+      // Talking to a clinic needs a real visit with it. The thread names the booking it grows
+      // out of, and the rules check that booking exists at this clinic and belongs to the
+      // patient the thread is named after. The screen only hides the button; this is the guard.
       allow create: if signed()
         && clinicOpen(c)
         && validThread(request.resource.data, c, t)
+        && 'bookedVia' in request.resource.data
+        && exists(bookingPath(c, request.resource.data.bookedVia))
+        && 'createdBy' in get(bookingPath(c, request.resource.data.bookedVia)).data
+        && get(bookingPath(c, request.resource.data.bookedVia)).data.createdBy == t
         && (
           // A patient opens their own conversation with the clinic.
           t == request.auth.uid
@@ -624,7 +632,10 @@ service cloud.firestore {
         && (t == request.auth.uid || staff(c) || isAdmin())
         && validThread(request.resource.data, c, t)
         && request.resource.data.patientUid == resource.data.patientUid
-        && request.resource.data.createdAt == resource.data.createdAt;
+        && request.resource.data.createdAt == resource.data.createdAt
+        // The booking a thread was opened for never changes, so a thread cannot be re-pointed.
+        && (!('bookedVia' in resource.data)
+            || request.resource.data.bookedVia == resource.data.bookedVia);
       // A medical conversation is never deleted.
       allow delete: if false;
 
@@ -635,10 +646,15 @@ service cloud.firestore {
         // forge an assistant message the clinic would trust.
         allow create: if signed()
           && validMessage(request.resource.data, c, t, m)
-          // No exists() on the thread here: the thread id is the patient's uid and creating
-          // a thread required t == the caller, so the path already says whose conversation
-          // this is. An exists() check refused the patient's own first message in the app
-          // while passing in the rule probes, and it guards nothing the path does not.
+          // A message needs a conversation that exists, and that conversation has to carry a
+          // booking of this patient's at this clinic. The thread create rule enforces the same
+          // thing; checking it here too means an old conversation with no booking behind it
+          // cannot be used to talk to a clinic the patient never visited.
+          && get(threadPath(c, t)).data.patientUid == t
+          && 'bookedVia' in get(threadPath(c, t)).data
+          && exists(bookingPath(c, get(threadPath(c, t)).data.bookedVia))
+          && 'createdBy' in get(bookingPath(c, get(threadPath(c, t)).data.bookedVia)).data
+          && get(bookingPath(c, get(threadPath(c, t)).data.bookedVia)).data.createdBy == t
           && (
             (t == request.auth.uid
               && request.resource.data.senderRole == 'patient'

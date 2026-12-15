@@ -51,8 +51,12 @@ const messagesCol = (clinicId: string, patientUid: string) =>
 export const messageTooLong = (body: string) => body.trim().length > MESSAGE_MAX;
 
 /** The signed-in patient's own thread at one clinic, opened if it does not exist yet. */
-/** The name the patient gave when booking at this clinic, if they have booked there. */
-async function bookingName(clinicId: string, uid: string): Promise<string> {
+/**
+ * The latest booking this patient holds at this clinic: the name the clinic knows them by,
+ * and the booking id the rules require before a conversation can be opened. Talking to a
+ * clinic needs a real visit with it, and the rules check that booking themselves.
+ */
+async function bookingAt(clinicId: string, uid: string): Promise<{ id: string; name: string }> {
   try {
     const snap = await getDocs(
       query(
@@ -62,10 +66,11 @@ async function bookingName(clinicId: string, uid: string): Promise<string> {
         limit(1),
       ),
     );
-    const name = snap.docs[0]?.data()?.name;
-    return typeof name === "string" ? name.trim() : "";
+    const row = snap.docs[0];
+    const name = row?.data()?.name;
+    return { id: row?.id || "", name: typeof name === "string" ? name.trim() : "" };
   } catch {
-    return "";
+    return { id: "", name: "" };
   }
 }
 
@@ -76,12 +81,15 @@ export async function ensureMyThread(clinicId: string, patientName: string): Pro
   const existing = await getDoc(ref);
   const now = Date.now();
   // The clinic knows the patient by the name on their booking, not by an account handle.
-  const booked = await bookingName(clinicId, user.uid);
-  const name = (booked || patientName).trim().slice(0, 100) || "مريض";
+  const booking = await bookingAt(clinicId, user.uid);
+  const name = (booking.name || patientName).trim().slice(0, 100) || "مريض";
   if (existing.exists()) {
     await setDoc(ref, { updatedAt: now, patientName: name }, { merge: true });
     return;
   }
+  // No booking at this clinic means no conversation with it. The rules enforce the same
+  // thing, so this is the message the patient sees instead of a permission error.
+  if (!booking.id) throw Error("مفيش حجز في العيادة دي، فمفيش محادثة معاها.");
   await setDoc(ref, {
     patientUid: user.uid,
     clinicId,
@@ -90,6 +98,7 @@ export async function ensureMyThread(clinicId: string, patientName: string): Pro
     createdAt: now,
     updatedAt: now,
     lastMessageAt: now,
+    bookedVia: booking.id,
   });
 }
 
@@ -187,7 +196,7 @@ export async function clinicNames(ids: string[]): Promise<Record<string, string>
 /** Who a price change would reach: the patients who have booked at this clinic. */
 export async function clinicBookingPatients(
   clinicId: string,
-): Promise<{ uid: string; name: string }[]> {
+): Promise<{ uid: string; name: string; bookingId: string }[]> {
   // Constrained the same way the reception queue is: the rules grant a list on these paths
   // only for a bounded query, and an unbounded read is refused.
   const snap = await getDocs(
@@ -198,13 +207,15 @@ export async function clinicBookingPatients(
       limit(500),
     ),
   );
-  const byUid = new Map<string, string>();
+  const byUid = new Map<string, { name: string; bookingId: string }>();
   snap.docs.forEach((d) => {
     const row = d.data() as { createdBy?: string; name?: string };
     const uid = String(row.createdBy || "");
-    if (uid && !byUid.has(uid)) byUid.set(uid, String(row.name || "").slice(0, 100));
+    if (uid && !byUid.has(uid)) {
+      byUid.set(uid, { name: String(row.name || "").slice(0, 100), bookingId: d.id });
+    }
   });
-  return [...byUid.entries()].map(([uid, name]) => ({ uid, name }));
+  return [...byUid.entries()].map(([uid, row]) => ({ uid, name: row.name, bookingId: row.bookingId }));
 }
 
 /** Has this clinic already announced this exact price? */
@@ -218,7 +229,7 @@ export async function sendPriceBroadcast(
   clinicId: string,
   pricePiastres: number,
   body: string,
-  recipients: { uid: string; name: string }[],
+  recipients: { uid: string; name: string; bookingId: string }[],
 ): Promise<{ sent: number }> {
   const user = auth.currentUser;
   if (!user) throw Error("Sign in first");
@@ -231,6 +242,9 @@ export async function sendPriceBroadcast(
     const threadRef = threadDoc(clinicId, person.uid);
     const existing = await getDoc(threadRef);
     if (!existing.exists()) {
+      // The rules only let a clinic open a conversation with a patient who booked there,
+      // so the booking the message grows out of travels with the thread.
+      if (!person.bookingId) throw Error("المريض ده ملوش حجز في العيادة، فمفيش محادثة معاه.");
       await setDoc(threadRef, {
         patientUid: person.uid,
         clinicId,
@@ -239,6 +253,7 @@ export async function sendPriceBroadcast(
         createdAt: now,
         updatedAt: now,
         lastMessageAt: now,
+        bookedVia: person.bookingId,
       });
     }
     const ref = doc(messagesCol(clinicId, person.uid));

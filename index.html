@@ -2,9 +2,11 @@
 <html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
-    <meta name="theme-color" content="#070D18" />
+    <meta name="theme-color" content="#103931" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Ayadati Halan - Clinic Management SaaS</title>
+    <title>عيادتي حالًا | Ayadati Halan</title>
+    <link rel="icon" type="image/png" sizes="64x64" href="./src/assets/brand/favicon-64.png" />
+    <link rel="apple-touch-icon" sizes="180x180" href="./src/assets/brand/apple-touch-180.png" />
     <meta name="description" content="Clinic interface preview with existing doctor, reception and patient portals. No real appointment requests are sent from the preview form." />
     <meta property="og:title" content="Ayadati Halan - Clinic Management SaaS" />
     <meta property="og:description" content="Clinic interface preview with existing doctor, reception and patient portals. No real appointment requests are sent from the preview form." />
@@ -12,7 +14,10 @@
     <meta name="twitter:card" content="summary_large_image" />
     <style>
       #clinic-boot{min-height:100svh;box-sizing:border-box;display:grid;place-items:center;margin:0;padding:24px;background:#f8f6f0;color:#173b36;font-family:Tahoma,Arial,sans-serif;text-align:center;line-height:1.9}
-      #clinic-boot[hidden],#root[hidden]{display:none!important}#clinic-boot section{width:min(100%,420px)}#clinic-boot .boot-mark{display:grid;place-items:center;width:56px;height:56px;margin:0 auto 24px;border:1px solid #dce3d7;border-radius:18px;background:#fffefa;color:#ae8735;font-size:29px}#clinic-boot h1{font-size:24px;margin:0 0 8px}#clinic-boot p{font-size:15px;margin:8px 0;color:#536b60}#clinic-boot small{display:block;font-size:12px;color:#536b60;margin-top:24px}#clinic-boot button{font:inherit;min-height:48px;margin-top:16px;padding:8px 28px;border:0;border-radius:12px;background:#214f45;color:#fffefa;cursor:pointer}#clinic-boot button:focus-visible{outline:3px solid #ae8735;outline-offset:4px}#clinic-boot .boot-line{height:3px;width:72px;background:#ae8735;margin:24px auto;border-radius:4px}body{margin:0}
+      #clinic-boot[hidden],#root[hidden]{display:none!important}#clinic-boot section{width:min(100%,420px)}#clinic-boot .boot-logo{display:block;margin:0 auto 20px;width:132px;height:auto;animation:boot-breathe 1.8s ease-in-out infinite}
+      #clinic-boot .boot-logo::after{content:""}
+      @keyframes boot-breathe{0%,100%{opacity:.55;transform:scale(.97)}50%{opacity:1;transform:scale(1)}}
+      @media (prefers-reduced-motion: reduce){#clinic-boot .boot-logo{animation:none;opacity:1}}#clinic-boot h1{font-size:24px;margin:0 0 8px}#clinic-boot p{font-size:15px;margin:8px 0;color:#536b60}#clinic-boot small{display:block;font-size:12px;color:#536b60;margin-top:24px}#clinic-boot button{font:inherit;min-height:48px;margin-top:16px;padding:8px 28px;border:0;border-radius:12px;background:#214f45;color:#fffefa;cursor:pointer}#clinic-boot button:focus-visible{outline:3px solid #ae8735;outline-offset:4px}#clinic-boot .boot-line{height:3px;width:72px;background:#ae8735;margin:24px auto;border-radius:4px}body{margin:0}
     </style>
     <script>
       (function(){
@@ -46,10 +51,9 @@
   <body>
     <main id="clinic-boot" role="status" aria-live="polite" aria-atomic="true">
       <section>
-        <div class="boot-mark" aria-hidden="true">♡</div>
+        <img class="boot-logo" src="./src/assets/brand/logo-mark-320.png" alt="عيادتي حالًا" width="132" height="150" />
         <h1 id="boot-title">عيادتي حالا</h1>
         <p id="boot-message">جاري فتح الصفحة...</p>
-        <div class="boot-line" aria-hidden="true"></div>
         <button id="boot-retry" type="button" hidden onclick="window.location.reload()">إعادة المحاولة</button>
         <small>نسخة تجريبية ببيانات وهمية فقط. ليست لحجز موعد طبي حقيقي.</small>
         <noscript><p>فعّل JavaScript في المتصفح لفتح النسخة التجريبية.</p></noscript>
