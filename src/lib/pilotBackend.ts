@@ -474,7 +474,7 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
   slotMinutes:20,openFrom:'09:00',openTo:'17:00',
   // Money from the first moment: a price the owner can change, and this month's booking count,
   // which decides nothing on its own but is where the counter starts.
-  pricePiastres:0,
+  pricePiastres:Math.max(0,Math.round(input.pricePiastres||0)),
   monthKey:new Date().toISOString().slice(0,7),monthCount:0,
   address:input.address.trim().slice(0,ADDRESS_MAX),
   mapsUrl:maps,
@@ -492,6 +492,9 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
   specialtyId:input.specialtyId,
   specialtyCustom:input.specialtyId==='other'?input.specialtyCustom.trim().slice(0,SPECIALTY_CUSTOM_MAX):'',
   openFrom:'09:00',openTo:'17:00',slotMinutes:20,active:true,memberUid:user.uid,
+  // The doctor's own document carries the price, because that is the document a patient's
+  // booking may read. The clinic value stays the owner's record of the same number.
+  pricePiastres:Math.max(0,Math.round(input.pricePiastres||0)),
   createdAt:now,updatedAt:now,
  });
  await batch.commit();
@@ -551,7 +554,22 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
   // refusal can never make the doctor think their own data was lost.
   await setDoc(doc(db,`clinics/${input.id}`),{
    name,doctorName,phone,address,mapsUrl:maps,specialtyId:input.specialtyId,specialtyCustom,updatedAt:now,
+   ...(typeof input.pricePiastres==='number'?{pricePiastres:Math.max(0,Math.round(input.pricePiastres))}:{}),
   },{merge:true});
+  // The price a booking records lives on the doctor's document, which patients may read. A
+  // doctor with no price of their own takes the clinic's, so every booking sees a real number.
+  if(typeof input.pricePiastres==='number'){
+   const clinicPrice=Math.max(0,Math.round(input.pricePiastres));
+   try{
+    const doctors=await listClinicDoctors(input.id);
+    for(const d of doctors){
+     const own=Number((d as unknown as {pricePiastres?:number}).pricePiastres||0);
+     if(own!==clinicPrice){
+      await setDoc(doc(db,`clinics/${input.id}/doctors/${d.id}`),{pricePiastres:clinicPrice,updatedAt:now},{merge:true});
+     }
+    }
+   }catch(e){console.warn('doctor price not saved:',e);}
+  }
   // The public card is a separate, verifiable step: it needs a confirmed email, which lives
   // in the token. Refresh the token first, so a doctor who just confirmed does not have to
   // sign out and back in for their card to appear.
@@ -666,6 +684,7 @@ export type DoctorEntry = {
   openFrom: string;
   openTo: string;
   slotMinutes: number;
+  pricePiastres?: number;
 };
 
 /** The public list: one card per doctor, not per clinic. */

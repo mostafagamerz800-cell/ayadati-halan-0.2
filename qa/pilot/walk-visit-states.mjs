@@ -36,6 +36,7 @@ try {
   const centers = await doc.locator("#clinic-center option").evaluateAll((n) => n.length);
   await doc.locator("#clinic-center").selectOption({ index: 1 });
   say(`clinic location: governorate EG13, centers offered=${centers}`);
+  await doc.locator("#clinic-price").fill("150");
   await doc.locator("#clinic-address").fill("شارع التحرير " + stamp);
   await doc.locator("#clinic-maps").fill("https://maps.app.goo.gl/example");
   await doc.locator("#clinic-phone").fill("01012345678");

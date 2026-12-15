@@ -34,6 +34,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   const [address, setAddress] = useState("");
   const [governorate, setGovernorate] = useState("");
   const [center, setCenter] = useState("");
+  const [priceEgp, setPriceEgp] = useState("");
   const [mapsUrl, setMapsUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -102,6 +103,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
         specialtyCustom,
         governorate,
         center,
+        pricePiastres: Number(priceEgp || "0") * 100,
       });
       // No approval step: the clinic is live, this account is its doctor, so reload into
       // the doctor portal with the new clinic resolved.
@@ -199,6 +201,16 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
                 </div>
               </>
             )}
+            <label htmlFor="clinic-price">سعر الكشف (جنيه)</label>
+            <div className="auth-input-wrap">
+              <input
+                id="clinic-price"
+                inputMode="numeric"
+                value={priceEgp}
+                onChange={(event) => setPriceEgp(event.target.value.replace(/[^0-9]/g, "").slice(0, 5))}
+                placeholder="مثال: 150"
+              />
+            </div>
             <label htmlFor="clinic-governorate">المحافظة</label>
             <div className="auth-input-wrap">
               <select

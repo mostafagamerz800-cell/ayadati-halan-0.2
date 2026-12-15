@@ -116,6 +116,8 @@ export type ClinicProfileInput = {
   governorate?: string;
   /** Markaz/qism code inside that governorate. */
   center?: string;
+  /** What one consultation costs, in whole piastres. */
+  pricePiastres?: number;
 };
 
 /** The one-line reason a profile cannot be saved, in Arabic, or "" when it is fine. */
