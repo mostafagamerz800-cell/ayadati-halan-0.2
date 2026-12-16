@@ -19,6 +19,7 @@ import {
 import { noticeKindLabel, watchNotices, type Notice } from "../lib/notices";
 import { specialtyLabel } from "../lib/clinicProfile";
 import { distanceKm, placePoint } from "../lib/egyptLocations";
+import { AnnouncementBanner } from "./AnnouncementBanner";
 import { clinicRatingAverages } from "../lib/ratings";
 import { pushNotice } from "../lib/feed";
 import { ensureMyThread } from "../lib/threads";
@@ -490,6 +491,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     <div className="clinic-site" dir={ar ? "rtl" : "ltr"}>
       <main className="clinic-section">
         <div className="clinic-container directory-container">
+          <AnnouncementBanner />
           <button className="text-link" onClick={onBackToHome}>
             <Arrow size={18} />
             {ar ? "رجوع" : "Back"}

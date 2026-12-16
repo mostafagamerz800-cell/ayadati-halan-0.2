@@ -273,3 +273,10 @@ body{padding-bottom:96px}
 .scribe-item-kind{font-size:10px;padding:1px 6px;border-radius:999px;background:#e6ebe4;color:#103931;white-space:nowrap}
 .scribe-item-value{font-weight:700}
 .scribe-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0}
+
+/* The home banner: one line of news, above everything, and closable. */
+.home-banner{display:flex;align-items:center;gap:10px;margin:0 0 18px;padding:12px 14px;border-radius:14px;
+  background:#103931;color:#f6f4ec;font-size:13px;line-height:1.8}
+.home-banner p{margin:0;flex:1}
+.home-banner-link{color:#f0d9a0;text-decoration:underline;white-space:nowrap}
+.home-banner-close{background:transparent;border:0;color:#f6f4ec;font-size:20px;line-height:1;cursor:pointer}

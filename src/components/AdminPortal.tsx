@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
 import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
+import { loadAnnouncementForAdmin, saveAnnouncement } from "../lib/announcements";
 import { listFeedback, type FeedbackRow } from "../lib/feedback";
 import { doctorDisplayName } from "../lib/clinicProfile";
 import { ThemeToggle } from "./ThemeToggle";
@@ -20,6 +21,11 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
   const [specialty, setSpecialty] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<FeedbackRow[]>([]);
   const [feedbackError, setFeedbackError] = useState("");
+  const [bannerText, setBannerText] = useState("");
+  const [bannerLabel, setBannerLabel] = useState("");
+  const [bannerHref, setBannerHref] = useState("");
+  const [bannerActive, setBannerActive] = useState(true);
+  const [bannerState, setBannerState] = useState<"idle" | "saving" | "saved" | "failed">("idle");
 
   const load = async () => {
     setLoading(true);
@@ -37,6 +43,13 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     void listFeedback()
       .then(setFeedback)
       .catch(() => setFeedbackError("تعذر تحميل آراء المرضى."));
+    void loadAnnouncementForAdmin().then((row) => {
+      if (!row) return;
+      setBannerText(row.text);
+      setBannerLabel(row.linkLabel);
+      setBannerHref(row.linkHref);
+      setBannerActive(row.active);
+    });
   }, []);
 
   const toggle = async (clinic: PendingClinic) => {
@@ -69,6 +82,17 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     }
   };
 
+  const saveBanner = async () => {
+    if (bannerState === "saving") return;
+    setBannerState("saving");
+    try {
+      await saveAnnouncement({ text: bannerText, linkLabel: bannerLabel, linkHref: bannerHref, active: bannerActive });
+      setBannerState("saved");
+    } catch {
+      setBannerState("failed");
+    }
+  };
+
   const pending = rows.filter((r) => r.status === "pending");
   const others = rows.filter((r) => r.status !== "pending");
 
@@ -90,6 +114,39 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
       </header>
 
       {error && <p className="admin-error" role="alert">{error}</p>}
+
+      <section className="portal-panel" id="admin-banner-panel">
+        <div className="portal-section-heading">
+          <h2>الشريط الرئيسي</h2>
+          <span className="portal-count">{bannerActive ? "ظاهر" : "مخفي"}</span>
+        </div>
+        <p className="admin-hint">جملة واحدة تظهر أعلى الصفحة الرئيسية للزوار والمرضى. لو فاضي، الشريط مش بيظهر.</p>
+        <label className="admin-field" htmlFor="banner-text">
+          <span>نص الإعلان</span>
+          <textarea id="banner-text" rows={2} maxLength={280} value={bannerText} onChange={(e) => { setBannerText(e.target.value); setBannerState("idle"); }} />
+        </label>
+        <div className="admin-row">
+          <label className="admin-field" htmlFor="banner-label">
+            <span>نص الرابط (اختياري)</span>
+            <input id="banner-label" value={bannerLabel} maxLength={40} onChange={(e) => { setBannerLabel(e.target.value); setBannerState("idle"); }} />
+          </label>
+          <label className="admin-field" htmlFor="banner-href">
+            <span>الرابط</span>
+            <input id="banner-href" dir="ltr" value={bannerHref} maxLength={300} onChange={(e) => { setBannerHref(e.target.value); setBannerState("idle"); }} />
+          </label>
+        </div>
+        <label className="admin-check" htmlFor="banner-active">
+          <input id="banner-active" type="checkbox" checked={bannerActive} onChange={(e) => { setBannerActive(e.target.checked); setBannerState("idle"); }} />
+          <span>ظاهر على الصفحة الرئيسية</span>
+        </label>
+        <div className="admin-row">
+          <button className="portal-button primary" id="banner-save" type="button" onClick={() => void saveBanner()} disabled={bannerState === "saving"}>
+            {bannerState === "saving" ? "بنحفظ..." : "احفظ الإعلان"}
+          </button>
+          {bannerState === "saved" && <span className="admin-ok" role="status">اتحفظ.</span>}
+          {bannerState === "failed" && <span className="admin-error" role="alert">ما اتحفظش. جرّب تاني.</span>}
+        </div>
+      </section>
 
       <section className="portal-panel">
         <div className="portal-section-heading">

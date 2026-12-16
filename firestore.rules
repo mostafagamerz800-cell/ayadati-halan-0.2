@@ -220,6 +220,12 @@ service cloud.firestore {
       allow get: if signed() && request.auth.uid == uid;
       allow list, create, update, delete: if false;
     }
+    // The home banner: one announcement the platform wants everyone to see. Public to read so a
+    // visitor who is not signed in still sees it, and only an admin can write it.
+    match /announcements/{id} {
+      allow get, list: if id == 'current';
+      allow write: if isAdmin();
+    }
     match /serviceAccounts/{uid} {
       allow get: if signed() && request.auth.uid == uid;
       allow list, create, update, delete: if false;

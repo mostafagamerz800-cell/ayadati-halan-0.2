@@ -323,13 +323,6 @@ function Frame({
             متابعتي
           </button>
           <button
-            aria-current={tab === "book" ? "page" : undefined}
-            onClick={() => onTab?.("book")}
-          >
-            <Plus size={17} />
-            طلب جديد
-          </button>
-          <button
             aria-current={tab === "after" ? "page" : undefined}
             onClick={() => onTab?.("after")}
           >
