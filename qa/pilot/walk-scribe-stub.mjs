@@ -17,6 +17,22 @@ const b = await chromium.launch({
 const ctx = await b.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true, locale: "ar-EG" });
 await ctx.grantPermissions(["microphone"]);
 const p = await ctx.newPage();
+await p.addInitScript(() => {
+  const md = navigator.mediaDevices;
+  if (!md || !md.getUserMedia) return;
+  const original = md.getUserMedia.bind(md);
+  md.getUserMedia = async (constraints) => {
+    const stream = await original(constraints);
+    window.__scribeStream = stream;
+    return stream;
+  };
+});
+const setHidden = (hidden) =>
+  p.evaluate((h) => {
+    Object.defineProperty(document, "visibilityState", { configurable: true, get: () => (h ? "hidden" : "visible") });
+    Object.defineProperty(document, "hidden", { configurable: true, get: () => h });
+    document.dispatchEvent(new Event("visibilitychange"));
+  }, hidden);
 const errors = [];
 const foreign = [];
 p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
@@ -101,6 +117,40 @@ try {
   await p.waitForTimeout(1500);
   console.log("after discard draft gone=" + ((await p.locator("#scribe-draft").count()) === 0));
   console.log("back at the visit picker=" + (await p.locator("#scribe-pick-visit").count()));
+
+  // ---- second pass: the screen staying on, a hidden tab, and a microphone that goes away ----
+  await p.locator("#scribe-start").click();
+  await p.waitForTimeout(2500);
+  const wake = await p.locator("#scribe-wake-line").innerText().catch(() => "");
+  console.log("wake lock line=" + wake.replace(/\s+/g, " ").slice(0, 80));
+  console.log("wake lock state=" + (wake.includes("مش هتقفل") ? "held" : wake.includes("رفض") ? "refused" : wake.includes("بقى ممكن تقفل") ? "lost" : "unknown"));
+  console.log("tells the doctor to keep the tab open=" + (await p.locator("#scribe-keep-open").count()));
+  await p.screenshot({ path: "/downloads/ayadati-reception/K7-scribe-awake.png", fullPage: true });
+
+  await setHidden(true);
+  await p.waitForTimeout(1200);
+  await setHidden(false);
+  await p.waitForTimeout(1500);
+  const hiddenWarn = await p.locator("#scribe-hidden-warning").innerText().catch(() => "");
+  console.log("hidden-tab warning shown=" + (hiddenWarn.length > 0));
+  console.log("hidden warning is honest=" + (hiddenWarn.includes("مش مضمون") || hiddenWarn.includes("ممكن يكون وقّف")));
+  const wakeAfter = await p.locator("#scribe-wake-line").innerText().catch(() => "");
+  console.log("wake lock re-requested after coming back=" + (wakeAfter.includes("مش هتقفل") || wakeAfter.includes("رفض")));
+  await p.screenshot({ path: "/downloads/ayadati-reception/K8-scribe-hidden.png", fullPage: true });
+
+  await p.evaluate(() => {
+    const stream = window.__scribeStream;
+    if (stream) stream.getAudioTracks().forEach((track) => track.dispatchEvent(new Event("ended")));
+  });
+  await p.waitForTimeout(1200);
+  console.log("microphone-lost notice=" + (await p.locator("#scribe-mic-lost").count()));
+  console.log("recording line gone=" + ((await p.locator("#scribe-recording-line").count()) === 0));
+  console.log("stop button gone=" + ((await p.locator("#scribe-stop").count()) === 0));
+  await p.waitForTimeout(9000);
+  const keptDraft = await p.locator("#scribe-draft").inputValue().catch(() => "");
+  console.log("captured audio still transcribed=" + (keptDraft.length > 20));
+  console.log("draft after a lost microphone=" + keptDraft.slice(0, 50));
+  await p.screenshot({ path: "/downloads/ayadati-reception/K9-scribe-mic-lost.png", fullPage: true });
 } catch (e) { console.log("FAILED " + e.message.slice(0, 240)); }
 finally {
   await b.close();

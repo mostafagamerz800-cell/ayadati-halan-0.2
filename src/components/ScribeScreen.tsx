@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { Mic, Square, ShieldCheck, Trash2, ArrowRight } from "lucide-react";
+import { Mic, Square, ShieldCheck, Trash2, ArrowRight, Sun } from "lucide-react";
 import { pilotBookings, pilotClinicId, pilotSubscribe } from "../lib/pilotBackend";
 import {
   BRIDGE_BASE,
@@ -17,16 +17,22 @@ import "./pilot.css";
  * and the doctor reviews a draft and approves it. Nothing is sent anywhere else, and nothing is
  * written into a patient's record from here: the approved draft is the doctor's to use.
  *
- * The review step is deliberately strict. The engine test scored about 81% word accuracy, turned
- * a glucose reading of 240 into 42 every time it tried, and established nothing about doses. So
+ * The review is deliberately strict. The engine test scored about 81% word accuracy, turned a
+ * glucose reading of 240 into 42 every time it tried, and established nothing about doses. So
  * every number and every dose in the draft is its own thing the doctor must tick, one by one, and
  * each answer is shown next to the question it answers, because a negation only means something
  * against the question that was asked.
+ *
+ * A recording has to survive a real visit, so the screen says out loud what the browser is doing:
+ * the wake lock is requested and re-requested, a hidden tab is called out instead of recording
+ * quietly, and a microphone that goes away mid-visit stops cleanly with what was captured kept.
  */
 
 const CONSENT_KEY = "ayadati.scribe.consent.v1";
 
 type Stage = "checking" | "down" | "ready";
+type WakeState = "idle" | "held" | "refused" | "lost";
+type WakeSentinel = { release: () => Promise<void>; addEventListener: (type: string, fn: () => void) => void };
 
 const consentLines = [
   "اللي بيتسجل: صوت الزيارة من مايك الجهاز، من لحظة ما تدوس تسجيل لحد ما توقف.",
@@ -57,9 +63,15 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
   const [checked, setChecked] = useState<Record<string, boolean>>({});
   const [approved, setApproved] = useState(false);
   const [error, setError] = useState("");
+  const [wakeState, setWakeState] = useState<WakeState>("idle");
+  const [hiddenDuring, setHiddenDuring] = useState(false);
+  const [micLost, setMicLost] = useState(false);
   const recorder = useRef<MediaRecorder | null>(null);
   const chunks = useRef<Blob[]>([]);
   const ticker = useRef<number | null>(null);
+  const recordingRef = useRef(false);
+  const wakeRef = useRef<WakeSentinel | null>(null);
+  const finalizedRef = useRef(false);
 
   const checkBridge = async () => {
     setStage("checking");
@@ -84,6 +96,48 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
     };
   }, [accepted]);
 
+  /** Ask the browser to keep the screen on. It can refuse, and then the screen says so. */
+  const holdScreenAwake = async () => {
+    const api = (navigator as Navigator & { wakeLock?: { request: (kind: "screen") => Promise<WakeSentinel> } }).wakeLock;
+    if (!api || typeof api.request !== "function") {
+      setWakeState("refused");
+      return;
+    }
+    try {
+      const sentinel = await api.request("screen");
+      wakeRef.current = sentinel;
+      setWakeState("held");
+      // The browser can drop it on its own (a hidden tab does). Say so instead of assuming.
+      sentinel.addEventListener("release", () => {
+        if (recordingRef.current) setWakeState("lost");
+      });
+    } catch {
+      setWakeState("refused");
+    }
+  };
+
+  const dropScreenAwake = () => {
+    const held = wakeRef.current;
+    wakeRef.current = null;
+    setWakeState("idle");
+    if (held) void held.release().catch(() => {});
+  };
+
+  // A hidden tab is where a visit recording dies: the browser throttles the page and the wake
+  // lock is released. Come back and it is re-requested, and the doctor is told it happened.
+  useEffect(() => {
+    const onVisibility = () => {
+      if (!recordingRef.current) return;
+      if (document.visibilityState === "hidden") {
+        setHiddenDuring(true);
+        return;
+      }
+      void holdScreenAwake();
+    };
+    document.addEventListener("visibilitychange", onVisibility);
+    return () => document.removeEventListener("visibilitychange", onVisibility);
+  }, []);
+
   const open = useMemo(
     () => visits.filter((row) => String(row.status || "") === "confirmed" && !(row as { cancelledAt?: number }).cancelledAt),
     [visits],
@@ -95,57 +149,90 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
   const unchecked = items.filter((item) => !checked[item.key]);
   const segments = transcript?.segments || [];
 
+  /** Send whatever audio was captured, once, and show the draft it comes back with. */
+  const finalize = async (type: string) => {
+    if (finalizedRef.current) return;
+    finalizedRef.current = true;
+    if (ticker.current) window.clearInterval(ticker.current);
+    const audio = new Blob(chunks.current, { type: type || "audio/webm" });
+    if (!audio.size) {
+      setError("التسجيل طلع فاضي. جرّب تاني وتكلم قريب من المايك.");
+      setBusy(false);
+      return;
+    }
+    setBusy(true);
+    try {
+      const result = await transcribe(audio);
+      setTranscript(result);
+      setDraft(String(result.text || "").trim());
+    } catch (err) {
+      setError(
+        (err as Error).name === "AbortError"
+          ? "الجسر خد وقت طويل وما ردّش. الزيارة الطويلة بتاخد وقت على المعالج، جرّب تقسمها."
+          : "الجسر ما ردّش على التسجيل. اتأكد إنه لسه شغال على الجهاز ده.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const start = async () => {
     setError("");
     setApproved(false);
     setTranscript(null);
     setDraft("");
     setChecked({});
+    setHiddenDuring(false);
+    setMicLost(false);
+    finalizedRef.current = false;
+    chunks.current = [];
+    let stream: MediaStream;
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "" });
-      chunks.current = [];
-      rec.ondataavailable = (event) => {
-        if (event.data.size) chunks.current.push(event.data);
-      };
-      rec.onstop = async () => {
-        stream.getTracks().forEach((track) => track.stop());
-        if (ticker.current) window.clearInterval(ticker.current);
-        const audio = new Blob(chunks.current, { type: rec.mimeType || "audio/webm" });
-        if (!audio.size) {
-          setError("التسجيل طلع فاضي. جرّب تاني وتكلم قريب من المايك.");
-          setBusy(false);
-          return;
-        }
-        setBusy(true);
-        try {
-          const result = await transcribe(audio);
-          setTranscript(result);
-          setDraft(String(result.text || "").trim());
-        } catch (err) {
-          setError(
-            (err as Error).name === "AbortError"
-              ? "الجسر خد وقت طويل وما ردّش. الزيارة الطويلة بتاخد وقت على المعالج، جرّب تقسمها."
-              : "الجسر ما ردّش على التسجيل. اتأكد إنه لسه شغال على الجهاز ده.",
-          );
-        } finally {
-          setBusy(false);
-        }
-      };
-      recorder.current = rec;
-      rec.start();
-      setRecording(true);
-      setSeconds(0);
-      ticker.current = window.setInterval(() => setSeconds((value) => value + 1), 1000);
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
     } catch {
       setError("المتصفح ما قدرش يفتح المايك. اسمح للموقع بالمايك من إعدادات المتصفح وجرّب تاني.");
+      return;
     }
+    const rec = new MediaRecorder(stream, { mimeType: MediaRecorder.isTypeSupported("audio/webm") ? "audio/webm" : "" });
+    rec.ondataavailable = (event) => {
+      if (event.data.size) chunks.current.push(event.data);
+    };
+    rec.onstop = () => {
+      stream.getTracks().forEach((track) => track.stop());
+      void finalize(rec.mimeType || "audio/webm");
+    };
+    // If the microphone goes away mid-visit (permission withdrawn, device unplugged), stop the
+    // recording cleanly and keep what was already captured instead of pretending it is running.
+    stream.getAudioTracks().forEach((track) => {
+      track.addEventListener("ended", () => {
+        setMicLost(true);
+        setError("المايك اتقفل في نص التسجيل. وقفنا التسجيل وحفظنا اللي اتسجل قبله، وراجعه قبل ما تعتمد.");
+        recordingRef.current = false;
+        setRecording(false);
+        dropScreenAwake();
+        if (rec.state !== "inactive") rec.stop();
+        else void finalize(rec.mimeType || "audio/webm");
+      });
+    });
+    recorder.current = rec;
+    // A chunk every second means a recording that is cut short still has audio to transcribe.
+    rec.start(1000);
+    recordingRef.current = true;
+    setRecording(true);
+    setSeconds(0);
+    void holdScreenAwake();
+    ticker.current = window.setInterval(() => setSeconds((value) => value + 1), 1000);
   };
 
   const stop = () => {
-    if (!recorder.current || recorder.current.state === "inactive") return;
-    recorder.current.stop();
+    recordingRef.current = false;
     setRecording(false);
+    dropScreenAwake();
+    if (!recorder.current || recorder.current.state === "inactive") {
+      void finalize(recorder.current?.mimeType || "audio/webm");
+      return;
+    }
+    recorder.current.stop();
   };
 
   const discard = () => {
@@ -154,6 +241,8 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
     setChecked({});
     setApproved(false);
     setError("");
+    setMicLost(false);
+    setHiddenDuring(false);
   };
 
   const shell = (children: React.ReactNode) => (
@@ -236,9 +325,53 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
       <section className="directory-clinic-page" id="scribe-session">
         <h2>{chosen ? `زيارة: ${chosen.name}` : "زيارة"}</h2>
         {recording && (
-          <p role="status" id="scribe-recording-line">
-            بنسجل... <bdi>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</bdi>
-          </p>
+          <>
+            <p role="status" id="scribe-recording-line">
+              بنسجل... <bdi>{Math.floor(seconds / 60)}:{String(seconds % 60).padStart(2, "0")}</bdi>
+            </p>
+            <p className="field-hint" id="scribe-keep-open">
+              سيب التاب قدامك والشاشة مفتوحة لحد ما تخلص. لو خرجت من التاب، المتصفح ممكن يوقّف التسجيل.
+            </p>
+            <p
+              className={wakeState === "held" ? "field-hint" : "auth-alert"}
+              role={wakeState === "held" ? "status" : "alert"}
+              id="scribe-wake-line"
+            >
+              {wakeState === "held" && (
+                <>
+                  <Sun size={14} /> الشاشة مش هتقفل أثناء التسجيل.
+                </>
+              )}
+              {wakeState === "refused" && (
+                <>المتصفح رفض إنه يسيب الشاشة صاحية. الشاشة ممكن تقفل لوحدها والتسجيل يقف، فخليك ماسك الجهاز أو خلي الشاشة قدامك.</>
+              )}
+              {wakeState === "lost" && (
+                <>
+                  الشاشة بقت ممكن تقفل تاني (المتصفح لغى الإذن، غالبًا لأنك خرجت من التاب). رجّع التاب لقدام وتأكد إن التسجيل لسه شغال.
+                  <button className="text-link" type="button" id="scribe-wake-retry" onClick={() => void holdScreenAwake()}>
+                    حاول تاني
+                  </button>
+                </>
+              )}
+              {wakeState === "idle" && <>بنحاول نمنع الشاشة إنها تقفل...</>}
+            </p>
+          </>
+        )}
+        {hiddenDuring && (
+          <div className="auth-alert" role="alert" id="scribe-hidden-warning">
+            <p>
+              خرجت من التاب أثناء التسجيل. المتصفح ممكن يكون وقّف الصوت أو بعّده عن المايك في الوقت ده،
+              فالتسجيل مش مضمون من اللحظة دي. راجع المسودة كويس، ولو الزيارة لسه مكملة الأفضل تسجل من جديد.
+            </p>
+          </div>
+        )}
+        {micLost && (
+          <div className="auth-alert" role="alert" id="scribe-mic-lost">
+            <p>
+              المايك اتقفل في نص التسجيل (إذن اتشال أو الجهاز اتفصل). وقفنا التسجيل بنفسه، واللي اتسجل
+              قبله محفوظ وجاي في المسودة تحت — بس الجزء اللي بعده مش موجود.
+            </p>
+          </div>
         )}
         {busy && (
           <p role="status" id="scribe-busy-line">
