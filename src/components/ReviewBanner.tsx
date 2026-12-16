@@ -13,10 +13,14 @@ export function ReviewBanner({ clinicId, role }: { clinicId: string; role: strin
   useEffect(() => {
     if (!staff || !clinicId) return;
     let live = true;
-    void loadClinicProfile(clinicId).then((profile) => {
-      if (!live || !profile) return;
-      setState({ verified: profile.emailVerified, status: profile.status });
-    });
+    void loadClinicProfile(clinicId)
+      .then((profile) => {
+        if (!live || !profile) return;
+        setState({ verified: profile.emailVerified, status: profile.status });
+      })
+      // The banner is a courtesy. If the clinic cannot be read (a session that ended while the
+      // read was in flight, say) it stays away instead of leaving an unhandled failure behind.
+      .catch(() => {});
     return () => {
       live = false;
     };
