@@ -23,6 +23,7 @@ import {
   Info
 } from 'lucide-react';
 import { AUTH_ERROR_MESSAGE, useAuth } from '../context/AuthContext';
+import { clearFailures, lockRemaining, logSignInIfNotable, recordFailure } from '../lib/signinGuard';
 import {ThemeToggle} from './ThemeToggle';
 import { ClinicIllustration } from './ClinicIllustration';
 import './clinic-polish.css';
@@ -89,6 +90,13 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
       return;
     }
 
+    // A short lock after repeated failures, then a longer one. It lives in this browser only,
+    // so it is a speed bump rather than enforcement, and the screen says so when it triggers.
+    const locked = lockRemaining(email.trim());
+    if (!isSignUp && locked > 0) {
+      setLocalError(`محاولات دخول كتير على الحساب ده من الجهاز ده. جرّب تاني بعد ${Math.ceil(locked / 60)} دقيقة.`);
+      return;
+    }
     setIsSubmitting(true);
     try {
       if (isSignUp && signupEnabled) {
@@ -103,9 +111,22 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
         setSuccessNotice('تم إنشاء الحساب. بعتنالك إيميل تأكيد على العنوان ده. جاري فتح بوابتك...');
       } else {
         await login(email.trim(), password);
+        // The record goes on the account first, while the failures are still counted, then the
+        // device's counter is cleared.
+        await logSignInIfNotable(email.trim());
+        clearFailures(email.trim());
       }
     } catch {
-      setLocalError(AUTH_ERROR_MESSAGE);
+      if (!isSignUp) {
+        const lock = recordFailure(email.trim());
+        setLocalError(
+          lock > 0
+            ? `تعذر تسجيل الدخول. محاولات كتير، فالحساب مقفول على الجهاز ده لمدة ${Math.ceil(lock / 60)} دقيقة.`
+            : AUTH_ERROR_MESSAGE,
+        );
+      } else {
+        setLocalError(AUTH_ERROR_MESSAGE);
+      }
     } finally {
       setIsSubmitting(false);
     }

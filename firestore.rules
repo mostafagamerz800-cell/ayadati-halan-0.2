@@ -238,6 +238,19 @@ service cloud.firestore {
            == request.resource.data.role;
       allow delete: if isAdmin();
 
+      // What this browser saw of failed sign-ins on the account, written after a successful
+      // sign-in. Evidence, not enforcement: a browser can write whatever it likes here, so this
+      // says what one device observed, and never stands in for a real rate limit.
+      match /signinLog/{id} {
+        allow get, list: if signed() && (request.auth.uid == uid || isAdmin());
+        allow create: if signed() && request.auth.uid == uid
+          && request.resource.data.keys().hasOnly(['at', 'failures', 'identifier', 'atServer'])
+          && request.resource.data.at is int
+          && request.resource.data.failures is int && request.resource.data.failures >= 1
+          && request.resource.data.identifier is string && request.resource.data.identifier.size() <= 120;
+        allow update, delete: if false;
+      }
+
       // The account's own notices: the bell and the التنبيهات screen. They follow the person to
       // any device, and no other account can read, write or clear them.
       match /notices/{id} {
