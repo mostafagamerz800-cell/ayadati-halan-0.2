@@ -2,7 +2,7 @@
 // It answers exactly the three calls the app makes, on the same address, with the same shape.
 import { createServer } from "node:http";
 
-const PORT = 8765;
+const PORT = 8777;
 const cors = {
   "access-control-allow-origin": "*",
   "access-control-allow-methods": "GET, POST, OPTIONS",
@@ -34,13 +34,22 @@ const server = createServer((req, res) => {
     req.on("end", () => {
       console.log(`stub: transcribe got ${bytes} bytes of ${req.headers["content-type"]}`);
       res.writeHead(200, { ...cors, "content-type": "application/json" });
+      const segments = [
+        { start: 0, end: 2.5, text: "بتحس بإيه من امتى؟" },
+        { start: 2.5, end: 6, text: "عندي صداع من تلات أيام." },
+        { start: 6, end: 9, text: "بتاخد إيه للضغط؟" },
+        { start: 9, end: 12.5, text: "كونكور ٥ مجم مرة في اليوم." },
+        { start: 12.5, end: 14, text: "والسكر كان كام؟" },
+        { start: 14, end: 16, text: "السكر كان ٢٤٠." },
+      ];
       res.end(JSON.stringify({
         ok: true,
-        text: "المريض بيقول عنده صداع من تلات أيام، وبياخد كونكور ٥ مجم مرة في اليوم. الضغط ١٢٠ على ٨٠.",
-        duration_s: 12.4,
-        elapsed_s: 1.1,
+        text: segments.map((row) => row.text).join(" "),
+        duration_s: 16.2,
+        elapsed_s: 1.4,
         rtf: 0.09,
-        guard: { checklist: ["رقم: ١٢٠ على ٨٠ — أكده", "دواء: كونكور ٥ مجم — أكد الجرعة"] },
+        segments,
+        guard: { checklist: ["دواء: كونكور ٥ مجم — أكد الجرعة", "رقم: ٢٤٠ — أكده"] },
       }));
     });
     return;

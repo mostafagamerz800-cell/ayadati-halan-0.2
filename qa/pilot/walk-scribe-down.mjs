@@ -12,7 +12,7 @@ p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 200)); });
 p.on("request", (r) => {
   const url = r.url();
-  if (url.startsWith("http://127.0.0.1:8899") || url.startsWith("http://127.0.0.1:8765")) return;
+  if (url.startsWith("http://127.0.0.1:8899") || url.startsWith("http://127.0.0.1:8777")) return;
   if (url.startsWith("https://") && (url.includes("googleapis.com") || url.includes("gstatic.com") || url.includes("firebase") || url.includes("firestore"))) return;
   foreign.push(url.slice(0, 120));
 });
@@ -31,7 +31,7 @@ try {
   if (consent) {
     const t = await body();
     console.log("consent says stays on machine=" + t.includes("مش بيخرجوا منه"));
-    console.log("consent names the address=" + t.includes("127.0.0.1:8765"));
+    console.log("consent names the address=" + t.includes("127.0.0.1:8777"));
     await p.screenshot({ path: "/downloads/ayadati-reception/K1-scribe-consent.png", fullPage: true });
     await p.locator("#scribe-consent-accept").click();
     await p.waitForTimeout(6000);

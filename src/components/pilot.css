@@ -254,3 +254,22 @@ body{padding-bottom:96px}
 .review-banner strong{display:block;font-size:.95rem;margin-bottom:2px}
 .review-banner p{margin:0;font-size:.85rem;line-height:1.7;opacity:.85}
 .review-banner-link{margin-inline-start:auto;align-self:center;font-size:.82rem;color:#8a6a20;text-decoration:underline;white-space:nowrap}
+
+/* السكرايب: the review has to read as separate lines, not one long sentence. */
+.scribe-warning{border:1px solid #d9a441;background:#fdf6e6;border-radius:14px;padding:12px 14px;margin:12px 0}
+.scribe-warning strong{display:block;margin-bottom:6px}
+.scribe-warning p{margin:0;font-size:12px;line-height:1.9}
+.scribe-consent-list{display:grid;gap:8px;font-size:13px;line-height:1.9;padding-inline-start:18px}
+.scribe-segments{margin:14px 0}
+.scribe-segments ol{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.scribe-segments li{display:block;padding:8px 10px;border-radius:10px;background:#f2f4ef;font-size:13px;line-height:1.9}
+.scribe-segments li.is-question{background:#e8eee6}
+.scribe-tag{display:inline-block;font-size:10px;padding:1px 7px;border-radius:999px;background:#103931;color:#fff;margin-inline-end:6px}
+.scribe-segments li.is-answer .scribe-tag{background:#7c847a}
+.scribe-pair{display:block;margin-top:6px;font-size:11px;color:#5d665c}
+.scribe-confirm{margin:14px 0}
+.scribe-confirm ul{list-style:none;padding:0;margin:0;display:grid;gap:8px}
+.scribe-confirm label{display:flex;gap:8px;align-items:flex-start;font-size:13px;line-height:1.8;cursor:pointer}
+.scribe-item-kind{font-size:10px;padding:1px 6px;border-radius:999px;background:#e6ebe4;color:#103931;white-space:nowrap}
+.scribe-item-value{font-weight:700}
+.scribe-actions{display:flex;gap:12px;align-items:center;flex-wrap:wrap;margin:14px 0}

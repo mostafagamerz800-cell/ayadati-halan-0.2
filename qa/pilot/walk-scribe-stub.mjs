@@ -23,7 +23,7 @@ p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 200)); });
 p.on("request", (r) => {
   const url = r.url();
-  if (url.startsWith("http://127.0.0.1:8899") || url.startsWith("http://127.0.0.1:8765")) return;
+  if (url.startsWith("http://127.0.0.1:8899") || url.startsWith("http://127.0.0.1:8777")) return;
   if (url.includes("googleapis.com") || url.includes("gstatic.com") || url.includes("firestore")) return;
   foreign.push(url.slice(0, 120));
 });
@@ -62,8 +62,36 @@ try {
   await p.waitForTimeout(9000);
   const draft = await p.locator("#scribe-draft").inputValue().catch(() => "");
   console.log("draft text=" + draft.slice(0, 60));
+  const warn = await p.locator("#scribe-warning").innerText().catch(() => "");
+  console.log("warning says machine draft=" + warn.includes("مسودة من الماكينة"));
+  console.log("warning names the error rate=" + warn.includes("٨١٪"));
+  console.log("warning names the 240->42 case=" + (warn.includes("٢٤٠") && warn.includes("٤٢")));
+  const segs = await p.locator("#scribe-segments li").count();
+  const pairs = await p.locator("#scribe-segments .scribe-pair").count();
+  console.log(`segments=${segs} answers showing their question=${pairs}`);
+  const confirmCount = await p.locator("#scribe-confirm input[type=checkbox]").count();
+  console.log("things to confirm one by one=" + confirmCount);
+  console.log("approve blocked before confirming=" + (await p.locator("#scribe-approve").isDisabled()));
+  console.log("unchecked line=" + (await p.locator("#scribe-unchecked").innerText().catch(() => "")));
   console.log("guard list=" + (await p.locator("#scribe-guard").count()));
-  console.log("approve button=" + (await p.locator("#scribe-approve").count()));
+  await p.screenshot({ path: "/downloads/ayadati-reception/K5-scribe-draft.png", fullPage: true });
+  const boxes = p.locator("#scribe-confirm input[type=checkbox]");
+  for (let i = 0; i < confirmCount; i += 1) {
+    await boxes.nth(i).check();
+    await p.waitForTimeout(250);
+    if (i < confirmCount - 1) {
+      console.log(`  after ${i + 1} of ${confirmCount} approve still blocked=` + (await p.locator("#scribe-approve").isDisabled()));
+    }
+  }
+  console.log("approve enabled after all confirmed=" + !(await p.locator("#scribe-approve").isDisabled()));
+  await p.locator("#scribe-draft").fill(draft + " الضغط ١٢٠ على ٨٠.");
+  await p.waitForTimeout(600);
+  console.log("after editing: confirmations=" + (await p.locator("#scribe-confirm input[type=checkbox]").count()) +
+    " approve blocked again=" + (await p.locator("#scribe-approve").isDisabled()));
+  const all = await p.locator("#scribe-confirm input[type=checkbox]").count();
+  for (let i = 0; i < all; i += 1) await p.locator("#scribe-confirm input[type=checkbox]").nth(i).check();
+  await p.waitForTimeout(400);
+  console.log("approve enabled after confirming the edited draft=" + !(await p.locator("#scribe-approve").isDisabled()));
   await p.locator("#scribe-approve").click();
   await p.waitForTimeout(1200);
   console.log("approved line=" + (await p.locator("#scribe-approved").count()));

@@ -11,7 +11,7 @@ const errors = [];
 p.on("pageerror", (e) => errors.push("pageerror: " + e.message));
 p.on("console", (m) => { if (m.type() === "error") errors.push("console: " + m.text().slice(0, 160)); });
 p.on("requestfailed", (r) => {
-  if (r.url().includes("8765")) errors.push("failed: " + r.url() + " " + (r.failure()?.errorText || ""));
+  if (r.url().includes("8777")) errors.push("failed: " + r.url() + " " + (r.failure()?.errorText || ""));
 });
 try {
   await p.goto(LIVE + "#/doctor", { waitUntil: "load" });
