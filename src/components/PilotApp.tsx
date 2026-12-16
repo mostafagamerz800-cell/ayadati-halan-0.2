@@ -7,6 +7,7 @@ import { BillingPage } from "./BillingPage";
 import { ClinicRequestScreen } from "./ClinicRequestScreen";
 import { FeedbackScreen } from "./FeedbackScreen";
 import { ClinicProfileScreen } from "./ClinicProfileScreen";
+import { ScribeScreen } from "./ScribeScreen";
 import { doc, getDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { ensureOwnerDoctor, listClinicDoctors, pilotClinicId, pilotClinicMissing, pilotClinicName, pilotSeesAllDoctors, watchMyBookingsAcrossClinics, type ClinicDoctor } from "../lib/pilotBackend";
@@ -400,6 +401,34 @@ export function PilotApp() {
         <ThemeToggle />
         {chrome}
         <MessagesScreen role={pilotRole() as "patient" | "doctor" | "receptionist"} clinicId={pilotClinicId()} onBack={() => go("#/portals")} />
+      </>
+    );
+  }
+  if (route.startsWith("#/clinic/scribe")) {
+    // السكرايب is the doctor's own tool: it records the room and drafts the note. Reception has
+    // no business here, and a patient is told plainly.
+    const doctorHere = String(currentUser?.role || "") === "doctor";
+    if (currentUser && !doctorHere)
+      return (
+        <>
+          <ThemeToggle />
+          {chrome}
+          <main className="clinic-section">
+            <div className="clinic-container portal-page-heading">
+              <h1>السكرايب للطبيب بس</h1>
+              <p>تسجيل الزيارة ومسودة النص بيتموا من حساب الطبيب اللي بيكشف.</p>
+              <button className="portal-button primary" onClick={() => go("#/portals")}>
+                رجوع
+              </button>
+            </div>
+          </main>
+        </>
+      );
+    return (
+      <>
+        <ThemeToggle />
+        {chrome}
+        <ScribeScreen onBack={() => go("#/portals")} />
       </>
     );
   }

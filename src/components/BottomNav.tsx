@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Home, User, Settings, Menu, X, CalendarDays, MessageCircle, Star, Stethoscope, Megaphone, ClipboardList, LogOut } from "lucide-react";
+import { Home, User, Settings, Menu, X, CalendarDays, MessageCircle, Star, Stethoscope, Megaphone, ClipboardList, LogOut, Mic } from "lucide-react";
 import "./pilot.css";
 
 type Item = { href: string; label: string; icon: React.ReactNode };
@@ -29,6 +29,8 @@ export function BottomNav({ role, route, onSignOut }: { role: string; route: str
         { href: "#/messages", label: "الرسائل", icon: <MessageCircle size={18} /> },
         { href: "#/notices", label: "الإعلانات", icon: <Megaphone size={18} /> },
         { href: "#/clinic/profile", label: "بيانات العيادة", icon: <Settings size={18} /> },
+        // السكرايب is the doctor's own tool, so it is not in the receptionist's menu.
+        ...(role === "doctor" ? [{ href: "#/clinic/scribe", label: "السكرايب", icon: <Mic size={18} /> }] : []),
       ]
     : [
         { href: "#/directory", label: "احجز مع دكتور", icon: <CalendarDays size={18} /> },
