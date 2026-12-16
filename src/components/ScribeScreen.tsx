@@ -37,10 +37,11 @@ type WakeSentinel = { release: () => Promise<void>; addEventListener: (type: str
 const consentLines = [
   "اللي بيتسجل: صوت الزيارة من مايك الجهاز، من لحظة ما تدوس تسجيل لحد ما توقف.",
   `فين بيروح: للجسر اللي شغال على الجهاز ده (${BRIDGE_BASE}). مفيش حاجة بتتبعت للإنترنت ولا لأي سيرفر بره.`,
-  "الصوت بيتحوّل لنص على الجهاز، والملف المؤقت اللي بيتكتب عليه بيتشال بعد التحويل.",
+  "الجسر بيكتب التسجيل في ملف مؤقت على الجهاز، وبيشيله بعد التحويل، وكمان لو التحويل فشل بخطأ. اللي مش مضمون: لو البرنامج اتقفل فجأة أو الجهاز فصل في نص التحويل، الملف المؤقت ممكن يفضل على القرص، ومحدش بيشيله غيرك.",
+  "التطبيق نفسه بيمسك التسجيل في ذاكرة الصفحة لحد ما النص يرجع، وبعدها بيرميه. مفيش صوت بيتحفظ في المتصفح: لو قفلت الصفحة أو عملت تحديث، التسجيل بيروح.",
   "اللي بيشوفه: الطبيب اللي داخل بحسابه على الجهاز ده. النص مش بيتحفظ في ملف المريض من نفسه.",
   "النص مسودة من الماكينة: دقة الكلام حوالي ٨١٪ في اختباراتهم، والأرقام والجرعات مش مضمونة، ولازم تراجعها وتعتمدها بنفسك.",
-  "المسح: زرار «امسح» بيشيل النص من الشاشة، ومفيش نسخة تانية محفوظة عندنا.",
+  "المسح: زرار «امسح» بيشيل النص من الشاشة، والصوت بيترمي من ذاكرة الصفحة، ومفيش نسخة محفوظة عندنا.",
 ];
 
 export function ScribeScreen({ onBack }: { onBack: () => void }) {
@@ -155,6 +156,9 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
     finalizedRef.current = true;
     if (ticker.current) window.clearInterval(ticker.current);
     const audio = new Blob(chunks.current, { type: type || "audio/webm" });
+    // The audio now lives only in this request. Drop the recorded chunks so nothing keeps a copy
+    // in the page's memory once the transcript is what matters.
+    chunks.current = [];
     if (!audio.size) {
       setError("التسجيل طلع فاضي. جرّب تاني وتكلم قريب من المايك.");
       setBusy(false);
@@ -236,6 +240,7 @@ export function ScribeScreen({ onBack }: { onBack: () => void }) {
   };
 
   const discard = () => {
+    chunks.current = [];
     setTranscript(null);
     setDraft("");
     setChecked({});

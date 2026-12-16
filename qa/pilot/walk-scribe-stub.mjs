@@ -123,6 +123,16 @@ try {
   await p.waitForTimeout(2500);
   const wake = await p.locator("#scribe-wake-line").innerText().catch(() => "");
   console.log("wake lock line=" + wake.replace(/\s+/g, " ").slice(0, 80));
+  // what the browser is actually holding while the tab records and after the draft arrives
+  const storageDuring = await p.evaluate(async () => {
+    const dbs = (indexedDB.databases ? await indexedDB.databases() : []).map((d) => d.name);
+    const keys = Object.keys(localStorage);
+    let cacheNames = [];
+    if (typeof caches !== "undefined") { try { cacheNames = await caches.keys(); } catch { cacheNames = ["unreadable"]; } }
+    const sw = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0;
+    return { dbs, keys, cacheNames, sw };
+  });
+  console.log("browser storage while recording=" + JSON.stringify(storageDuring));
   console.log("wake lock state=" + (wake.includes("مش هتقفل") ? "held" : wake.includes("رفض") ? "refused" : wake.includes("بقى ممكن تقفل") ? "lost" : "unknown"));
   console.log("tells the doctor to keep the tab open=" + (await p.locator("#scribe-keep-open").count()));
   await p.screenshot({ path: "/downloads/ayadati-reception/K7-scribe-awake.png", fullPage: true });
@@ -151,6 +161,19 @@ try {
   console.log("captured audio still transcribed=" + (keptDraft.length > 20));
   console.log("draft after a lost microphone=" + keptDraft.slice(0, 50));
   await p.screenshot({ path: "/downloads/ayadati-reception/K9-scribe-mic-lost.png", fullPage: true });
+  const storageAfter = await p.evaluate(async () => {
+    const dbs = (indexedDB.databases ? await indexedDB.databases() : []).map((d) => d.name);
+    const keys = Object.keys(localStorage);
+    let cacheNames = [];
+    if (typeof caches !== "undefined") { try { cacheNames = await caches.keys(); } catch { cacheNames = ["unreadable"]; } }
+    const sw = navigator.serviceWorker ? (await navigator.serviceWorker.getRegistrations()).length : 0;
+    return { dbs, keys, cacheNames, sw };
+  });
+  console.log("browser storage after the draft=" + JSON.stringify(storageAfter));
+  await p.reload({ waitUntil: "load" });
+  await p.waitForTimeout(6000);
+  console.log("draft after a reload (should be gone)=" + ((await p.locator("#scribe-draft").count()) === 0));
+  console.log("still past the consent after reload=" + ((await p.locator("#scribe-pick-visit").count()) === 1));
 } catch (e) { console.log("FAILED " + e.message.slice(0, 240)); }
 finally {
   await b.close();
