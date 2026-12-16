@@ -403,7 +403,26 @@ export function PilotApp() {
       </>
     );
   }
-  if (route.startsWith("#/clinic/profile"))
+  if (route.startsWith("#/clinic/profile")) {
+    // The clinic's own settings belong to the clinic's account. A patient who types the URL is
+    // told that plainly instead of landing on a screen that cannot load for them.
+    const staffHere = ["doctor", "receptionist", "admin"].includes(String(currentUser?.role || ""));
+    if (currentUser && !staffHere)
+      return (
+        <>
+          <ThemeToggle />
+          {chrome}
+          <main className="clinic-section">
+            <div className="clinic-container portal-page-heading">
+              <h1>الصفحة دي لحساب العيادة</h1>
+              <p>بيانات العيادة والعنوان والمواعيد بتتعدل من حساب العيادة نفسه، مش من حساب المريض.</p>
+              <button className="portal-button primary" onClick={() => go("#/portals")}>
+                رجوع
+              </button>
+            </div>
+          </main>
+        </>
+      );
     return (
       <>
         <ThemeToggle />
@@ -411,6 +430,7 @@ export function PilotApp() {
         <ClinicProfileScreen onBack={() => go("#/portals")} />
       </>
     );
+  }
   if (route.startsWith("#/clinic/"))
     return (
       <>

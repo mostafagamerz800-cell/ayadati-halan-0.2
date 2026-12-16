@@ -41,6 +41,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [center, setCenter] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [saved, setSaved] = useState("");
   const [mailState, setMailState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [notice, setNotice] = useState<{
@@ -61,7 +62,15 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       if (filled) return;
       const id = pilotClinicId();
       if (!id) return;
-      const loaded = await loadClinicProfile(id);
+      let loaded: Awaited<ReturnType<typeof loadClinicProfile>> = null;
+      try {
+        loaded = await loadClinicProfile(id);
+      } catch {
+        // Someone whose account cannot read the clinic document (a patient, say) reaches this
+        // route by URL. Say so on the screen instead of leaving an unhandled failure behind.
+        if (live && !filled) setLoadError("مقدرناش نحمّل بيانات العيادة من الحساب ده.");
+        return;
+      }
       if (!live || !loaded || filled) return;
       filled = true;
       setProfile(loaded);
@@ -345,6 +354,11 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
         {error && (
           <div className="auth-alert" role="alert">
             <p>{error}</p>
+          </div>
+        )}
+        {loadError && (
+          <div className="auth-alert" role="alert">
+            <p>{loadError}</p>
           </div>
         )}
         {saved && (
