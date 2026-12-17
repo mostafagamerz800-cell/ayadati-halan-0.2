@@ -49,6 +49,20 @@ try {
   console.log("search no match rows=" + (await p.locator("article[data-booking-id]").count()) + " empty state=" + (await text()).includes("جرّب فلتر"));
   await p.locator(".portal-search input").fill("");
   await p.waitForTimeout(800);
+  // The fixed bottom bar must not cover the last row once the list is scrolled to the end.
+  const measure = await p.evaluate(async () => {
+    window.scrollTo(0, document.body.scrollHeight);
+    await new Promise((r) => setTimeout(r, 600));
+    const bar = document.querySelector(".app-pill") || document.querySelector(".app-bottom-bar");
+    const rows = [...document.querySelectorAll("article[data-booking-id]")];
+    const last = rows[rows.length - 1];
+    return {
+      barTop: bar ? Math.round(bar.getBoundingClientRect().top) : null,
+      lastBottom: last ? Math.round(last.getBoundingClientRect().bottom) : null,
+    };
+  });
+  console.log("last row clears the bar=" + (measure.barTop !== null && measure.lastBottom !== null && measure.lastBottom <= measure.barTop) + " " + JSON.stringify(measure));
+  await p.screenshot({ path: "/downloads/ayadati-reception/Q4-reception-bottom.png" });
   console.log("page text=" + (await text()).slice(0, 400));
 } catch (e) { console.log("FAILED " + e.message.slice(0, 220)); }
 finally { await b.close(); console.log("console=" + JSON.stringify([...new Set(loud)].slice(0, 6))); }
