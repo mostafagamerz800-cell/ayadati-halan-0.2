@@ -714,7 +714,7 @@ const PatientPortal: React.FC<PatientPortalProps> = ({ onBackToHome, tenant, dem
         {activeTab === 'post-consultation' && (
           <div className="space-y-6">
             <div dir="rtl" className="rounded-xl border px-4 py-2.5 text-xs font-bold" style={{ background: '#fff4de', borderColor: '#f0d79a', color: '#92600a' }}>
-              شاشة عرض تجريبية قديمة — مش جزء من متابعة حجزك الجديدة.
+              شاشة عرض تجريبية قديمة — ليست جزءاً من متابعة حجزك الجديدة.
             </div>
             <div className="bg-white p-4 rounded-xl border border-[#dce3d7] flex justify-between items-center">
               <span className="text-sm font-semibold text-[#173b36]">Demo: Toggle Visit Status</span>
@@ -765,7 +765,7 @@ const PatientPortal: React.FC<PatientPortalProps> = ({ onBackToHome, tenant, dem
         {activeTab === 'support' && (
           <div className="max-w-xl mx-auto space-y-4">
             <div dir="rtl" className="rounded-xl border px-4 py-2.5 text-xs font-bold" style={{ background: '#fff4de', borderColor: '#f0d79a', color: '#92600a' }}>
-              شاشة عرض تجريبية قديمة — مش جزء من متابعة حجزك الجديدة.
+              شاشة عرض تجريبية قديمة — ليست جزءاً من متابعة حجزك الجديدة.
             </div>
             <h2 className="text-2xl font-bold text-center mb-6">Frequently Asked Questions</h2>
             {[{q: 'How to reschedule?', a: 'Contact secretary at ' + tenant.secretaryPhone}, {q: 'Where are lab results?', a: 'Visible in Post-Consultation tab.'}].map((f, i) => (
@@ -984,7 +984,7 @@ const ReceptionPortal: React.FC<ReceptionPortalProps> = ({ onBackToHome, tenant,
           {currentView === 'payments' && (
             <div className="space-y-6">
               <div dir="rtl" className="rounded-xl border px-4 py-2.5 text-xs font-bold" style={{ background: '#fff4de', borderColor: '#f0d79a', color: '#92600a' }}>
-                شاشة عرض تجريبية ثابتة — بيانات الفواتير دي مش متصلة بمسار الحجز الجديد ولا بأي نظام دفع حقيقي.
+                شاشة عرض تجريبية ثابتة — بيانات الفواتير هذه غير مرتبطة بمسار الحجز الجديد ولا بأي نظام دفع حقيقي.
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
                 <div className="bg-white p-5 rounded-2xl border border-gray-200 shadow-sm">
@@ -1083,7 +1083,7 @@ export interface TodayAppointment {
 
 // DEV-COPY fix: week strip is generated from the real current week (was stale hardcoded dates)
 const MVP_DAY_LABELS: Record<string, [string, string]> = {
-  sat: ['السبت', 'Sat'], sun: ['الأحد', 'Sun'], mon: ['الإثنين', 'Mon'],
+  sat: ['السبت', 'Sat'], sun: ['الأحد', 'Sun'], mon: ['الاثنين', 'Mon'],
   tue: ['الثلاثاء', 'Tue'], wed: ['الأربعاء', 'Wed'], thu: ['الخميس', 'Thu'], fri: ['الجمعة', 'Fri'],
 };
 function buildWeekStrip() {
