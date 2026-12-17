@@ -69,12 +69,15 @@ type Common = {
   onPaid?: (id: string, piastres: number) => void;
 };
 /** The visit actions, the same for reception and the doctor: examined, no-show, cash. */
-function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }) {
+function VisitActions({ booking, props, showExamined = true }: { booking: MvpBooking; props: Common; showExamined?: boolean }) {
   const price = Number((booking as unknown as { pricePiastres?: number }).pricePiastres || 0);
   // One action per state, and one primary per row: the step this booking is actually waiting
   // for. "تم الكشف" on a booking nobody has arrived for, or a second "لم يحضر" beside the
   // row's own, is how a receptionist presses the wrong button.
-  const canExamine = booking.status === "arrived" || booking.status === "in-consult";
+  // Reception does not finish a visit: the doctor's own action does. And no row offers a step
+  // it has already had, so a booking that already carries an examined stamp is not examined again.
+  const examined = Number((booking as unknown as { examinedAt?: number }).examinedAt || 0) > 0;
+  const canExamine = showExamined && !examined && (booking.status === "arrived" || booking.status === "in-consult");
   const canNoShow = booking.status === "confirmed" || booking.status === "arrived";
   const canPay = booking.status === "done" && price > 0;
   return (
@@ -818,7 +821,7 @@ export function ReceptionPortal(props: ReceptionProps) {
                   {/* The no-show action lives in VisitActions, where it asks for a reason. */}
 
                 </div>
-                <VisitActions booking={b} props={props} />
+                <VisitActions booking={b} props={props} showExamined={false} />
               </article>
             ))}
           </div>
