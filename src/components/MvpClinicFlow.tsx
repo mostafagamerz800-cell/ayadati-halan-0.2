@@ -93,7 +93,7 @@ export const ReceptionMvpPanel: React.FC = () => {
             <span className="mvp-badge mvp-badge-new">{requests.length}</span>
           </h3>
           {requests.length === 0 && (
-            <p className="text-xs py-4 text-center" style={{ color: 'var(--mvp-muted)' }}>مفيش طلبات جديدة — جرّب تبعت حجز من صفحة العيادة.</p>
+            <p className="text-xs py-4 text-center" style={{ color: 'var(--mvp-muted)' }}>لا توجد طلبات جديدة — أرسل حجزاً من صفحة العيادة.</p>
           )}
           <ul className="space-y-2">
             {requests.map((b) => (
@@ -131,7 +131,7 @@ export const ReceptionMvpPanel: React.FC = () => {
             <button
               onClick={callNext}
               disabled={!!inConsult}
-              title={inConsult ? 'خلّص الكشف الحالي الأول، وبعدين نادِ اللي بعده' : undefined}
+              title={inConsult ? 'أنهِ الكشف الحالي أولاً، ثم استدعِ التالي' : undefined}
               className={`mvp-cta text-xs px-3 py-2 flex items-center gap-1 ${inConsult ? 'opacity-50 cursor-not-allowed' : ''}`}
             >
               <BellRing size={14} /> نداء التالي
@@ -146,10 +146,10 @@ export const ReceptionMvpPanel: React.FC = () => {
                 <span className="mvp-hero-icon"><Stethoscope size={18} /></span>
                 <div className="min-w-0">
                   <p className="text-sm font-extrabold truncate" style={{ color: 'var(--mvp-navy)' }}>
-                    في الكشف دلوقتي: دور #{inConsult.turn} — {inConsult.name}
+                    في الكشف الآن: دور #{inConsult.turn} — {inConsult.name}
                   </p>
                   <p className="text-[11px]" style={{ color: 'var(--mvp-muted)' }}>
-                    لما الكشف يخلص اضغط «خلص»، وبعدها نادِ اللي بعده.
+                    عند انتهاء الكشف اضغط «أنهِ»، ثم استدعِ التالي.
                   </p>
                 </div>
               </div>
@@ -159,7 +159,7 @@ export const ReceptionMvpPanel: React.FC = () => {
             </div>
           )}
           {queue.length === 0 && (
-            <p className="text-xs py-4 text-center" style={{ color: 'var(--mvp-muted)' }}>الطابور فاضي — أكّد طلب حجز عشان يدخل الطابور بدور.</p>
+            <p className="text-xs py-4 text-center" style={{ color: 'var(--mvp-muted)' }}>الطابور فارغ — أكّد طلب حجز ليدخل الطابور برقم دور.</p>
           )}
           {queue.length > 0 && (
             <div>
@@ -237,7 +237,7 @@ export const PatientMvpStatus: React.FC<{ doctorName?: string; clinicName?: stri
 
   if (!mine) return <section className="patient-empty-status" dir="rtl" aria-labelledby="patient-empty-title">
     <ClinicIllustration kind="search" className="empty-art" />
-    <h2 id="patient-empty-title">لسه مفيش طلب حجز تجريبي</h2>
+    <h2 id="patient-empty-title">لا يوجد طلب حجز تجريبي بعد</h2>
     <p>بعد ما تجرّب طلب موعد، تقدر تتابع حالته من هنا.</p>
     {onBook && <button type="button" onClick={onBook} className="clinic-button primary">استكشف طلب موعد</button>}
   </section>;

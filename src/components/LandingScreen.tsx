@@ -33,7 +33,7 @@ export function LandingScreen({ onBook, onRegister, onSignIn }: { onBook: () => 
         <article>
           <CalendarCheck size={22} />
           <h2>اختار الميعاد</h2>
-          <p>المواعيد المتاحة بتيجي من مواعيد العيادة نفسها، والميعاد اللي تختاره بيتقفل باسمك.</p>
+          <p>المواعيد المتاحة تأتي من مواعيد العيادة نفسها، والموعد الذي تختاره يُحجز باسمك.</p>
         </article>
         <article>
           <Stethoscope size={22} />
@@ -43,12 +43,12 @@ export function LandingScreen({ onBook, onRegister, onSignIn }: { onBook: () => 
         <article>
           <MessageCircle size={22} />
           <h2>كلّم العيادة</h2>
-          <p>أي سؤال قبل أو بعد الكشف، من المحادثة اللي بينك وبين العيادة.</p>
+          <p>أي سؤال قبل الكشف أو بعده، عبر المحادثة بينك وبين العيادة.</p>
         </article>
       </section>
 
       <p className="landing-note">
-        نسخة تجربة: الحجز والميعاد بيتحفظوا فعليًا، ومفيش تقارير أو ملاحظات طبية.
+        نسخة تجربة: الحجز والموعد يُحفظان فعلياً، ولا توجد تقارير أو ملاحظات طبية.
       </p>
     </main>
   );

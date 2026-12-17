@@ -43,7 +43,7 @@ export function NoticesScreen({ clinicId, onBack }: Props) {
       setBody("");
       setDone("الإعلان اتنشر، وبيبان للمرضى على صفحة العيادة وفي المحادثة.");
     } catch {
-      setError("الإعلان ما اتنشرش. جرّب تاني، ومفيش تأكيد نشر قبل الحفظ.");
+      setError("لم يُنشر الإعلان. حاول مرة أخرى، ولا يوجد تأكيد نشر قبل الحفظ.");
     } finally {
       setBusy(false);
     }
@@ -59,7 +59,7 @@ export function NoticesScreen({ clinicId, onBack }: Props) {
           <div className="section-heading">
             <span className="eyebrow">الإعلانات</span>
             <h1>إعلانات العيادة</h1>
-            <p>اللي تكتبه هنا بيظهر للمرضى على صفحة العيادة وفي أول المحادثة. مقدرش حد يعدله غير عيادتك.</p>
+            <p>ما تكتبه هنا يظهر للمرضى على صفحة العيادة وفي أول المحادثة، ولا يعدّله أحد غير عيادتك.</p>
           </div>
 
           <div className="notice-form">
@@ -99,7 +99,7 @@ export function NoticesScreen({ clinicId, onBack }: Props) {
           </div>
 
           {notices === null && <p role="status">جاري تحميل الإعلانات...</p>}
-          {notices !== null && notices.length === 0 && <p className="directory-empty">مفيش إعلانات لسه.</p>}
+          {notices !== null && notices.length === 0 && <p className="directory-empty">لا توجد إعلانات بعد.</p>}
           {notices !== null && notices.length > 0 && (
             <ul className="notice-list">
               {notices.map((notice) => (

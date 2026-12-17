@@ -33,8 +33,8 @@ export function ReviewBanner({ clinicId, role }: { clinicId: string; role: strin
 
   const reason =
     state.status !== "active"
-      ? "العيادة موقوفة، فمش ظاهرة للمرضى."
-      : "العيادة لسه تحت المراجعة، ومش ظاهرة للمرضى لحد ما تتوثق.";
+      ? "العيادة موقوفة، فلا تظهر للمرضى."
+      : "العيادة تحت المراجعة، ولا تظهر للمرضى حتى يتم التحقق منها.";
 
   return (
     <aside className="review-banner" id="review-banner" role="status" dir="rtl">
@@ -43,8 +43,8 @@ export function ReviewBanner({ clinicId, role }: { clinicId: string; role: strin
         <strong>{reason}</strong>
         <p>
           {state.verified
-            ? "كل بياناتك محفوظة وشغالة، والحجوزات اللي عندك مش بتتأثر. البطاقة العامة بس هي اللي مستنية."
-            : "أكد الإيميل بتاعك من بيانات العيادة، والبطاقة هتظهر للمرضى على طول."}
+            ? "كل بياناتك محفوظة وتعمل، وحجوزاتك غير متأثرة. البطاقة العامة وحدها هي المنتظرة."
+            : "أكّد بريدك الإلكتروني من بيانات العيادة، وستظهر البطاقة للمرضى مباشرة."}
         </p>
       </div>
       {!state.verified && (

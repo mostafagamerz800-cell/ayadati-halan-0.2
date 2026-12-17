@@ -101,7 +101,7 @@ export function BookingStepper({
         setError(mobileError(lang));
         return;
       }
-      if(PILOT&&(!form.date||!form.slotId)){setError('اختار اليوم والساعة اللي تناسبك.');return;}
+      if(PILOT&&(!form.date||!form.slotId)){setError('اختر اليوم والساعة التي تناسبك.');return;}
       if (form.date && form.date < minDate) {
         setError(translate(lang, "text_f1acab8c7c"));
         return;
@@ -116,7 +116,7 @@ export function BookingStepper({
       <div className="booking-complete" role="status">
         <CheckCircle2 size={42} />
         <h3>{PILOT ? "اتحفظ طلب التجربة" : translate(lang, "text_8745013f6b")}</h3>
-        <p>{PILOT ? "الطلب محفوظ في قاعدة التجربة. ده مش موعد طبي حقيقي." : translate(lang, "text_371098e27b")}</p>
+        <p>{PILOT ? "الطلب محفوظ في قاعدة التجربة. هذا ليس موعداً طبياً حقيقياً." : translate(lang, "text_371098e27b")}</p>
         <button
           className="clinic-button secondary"
           onClick={() => {
@@ -143,7 +143,7 @@ export function BookingStepper({
     <div className="booking-stepper">
       <div className="notice">
         <Info size={18} />
-        <p>{PILOT ? "المواعيد هنا حقيقية على عيادة التجربة: اختار يوم وساعة، والميعاد بيتحجز باسمك ومحدش تاني يقدر ياخده. النسخة دي لسه مش بتبعت رسائل تأكيد." : translate(lang, "text_7e106b8f6a")}</p>
+        <p>{PILOT ? "المواعيد هنا حقيقية على عيادة التجربة: اختر يوماً وساعة، ويُحجز الموعد باسمك ولا يستطيع غيرك أخذه. هذه النسخة لا ترسل رسائل تأكيد بعد." : translate(lang, "text_7e106b8f6a")}</p>
       </div>
       <ol
         className="booking-progress"
@@ -332,7 +332,7 @@ export function BookingStepper({
                 <legend>المواعيد المتاحة يوم {form.date}</legend>
                 {slotsLoading && <p role="status">بنجيب المواعيد المتاحة...</p>}
                 {!slotsLoading && slots.length === 0 && (
-                  <p role="status">مفيش مواعيد فاضية في اليوم ده. جرّب يوم تاني.</p>
+                  <p role="status">لا توجد مواعيد متاحة في هذا اليوم. جرّب يوماً آخر.</p>
                 )}
                 <div className="slot-grid">
                   {slots.map((slot) => (
@@ -405,7 +405,7 @@ export function BookingStepper({
                 onChange={(e) => update("note", e.target.value)}
               />
             </details>}
-            <p className="field-hint">{PILOT ? "طلب وهمي محفوظ في قاعدة التجربة بعد تأكيد الحفظ فقط. مش موعد طبي ومفيش تواصل أو رسائل." : translate(lang, "text_c374473b87")}</p>
+            <p className="field-hint">{PILOT ? "طلب وهمي محفوظ في قاعدة التجربة بعد تأكيد الحفظ فقط. ليس موعداً طبياً، ولا يوجد تواصل أو رسائل." : translate(lang, "text_c374473b87")}</p>
           </div>
         )}
         <p className="form-error" role="alert">

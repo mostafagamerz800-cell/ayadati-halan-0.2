@@ -33,12 +33,12 @@ export function NotificationsScreen({ onBack }: { onBack: () => void }) {
           رجوع
         </button>
       </div>
-      <p className="clinic-profile-sub">كل اللي حصل في حسابك، تقدر ترجع له في أي وقت.</p>
+      <p className="clinic-profile-sub">كل ما جرى في حسابك يمكنك الرجوع إليه في أي وقت.</p>
 
       {rows.length === 0 && (
         <div className="notify-empty">
           <BellRing size={26} />
-          <p>مفيش تنبيهات لسه. أول حجز أو زيارة هتلاقيها هنا.</p>
+          <p>لا توجد تنبيهات بعد. ستجد هنا أول حجز أو زيارة.</p>
         </div>
       )}
 

@@ -75,7 +75,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
       return;
     }
     if (!governorate || !center) {
-      setError("اختار المحافظة والمركز اللي العيادة فيهم.");
+      setError("اختر المحافظة والمركز الذي تقع فيهما العيادة.");
       return;
     }
     const profileError = clinicProfileError({
@@ -260,7 +260,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
                 placeholder="https://maps.app.goo.gl/..."
               />
             </div>
-            <p className="auth-hint">افتح المكان على خرائط جوجل، اضغط مشاركة، والصق اللينك هنا.</p>
+            <p className="auth-hint">افتح المكان على خرائط جوجل، اضغط مشاركة، وألصق الرابط هنا.</p>
             <label htmlFor="clinic-phone">رقم الموبايل</label>
             <div className="auth-input-wrap">
               <input

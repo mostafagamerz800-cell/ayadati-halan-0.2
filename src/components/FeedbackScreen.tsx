@@ -62,11 +62,11 @@ export function FeedbackScreen({ onBack }: { onBack: () => void }) {
       <main className="portal-session-status" dir="rtl" lang="ar" style={{ maxWidth: 620, margin: '0 auto' }}>
         <h1>رأيك في الموقع</h1>
         <p>
-          كلمة منك بتفرق: قولنا التقييم، وإيه اللي زعل أو عجبك. مش لازم اسمك ولا رقمك، وكل
+          رأيك يهمّنا: اذكر التقييم، وما أزعجك أو أعجبك. لا يلزم اسمك ولا رقمك، وكل
           حقل اختياري غير التقييم أو التعليق (واحد منهم على الأقل).
         </p>
-        {already && !done && <p role="status">إنت بعت رأيك النهاردة قبل كده، وأي إرسال جديد بيحدّثه.</p>}
-        {done && <p role="status">وصلنا رأيك، شكرًا. اتسجل باسم حسابك النهاردة ومش هيتكرر بالغلط.</p>}
+        {already && !done && <p role="status">أرسلت رأيك اليوم من قبل، وأي إرسال جديد يحدّثه.</p>}
+        {done && <p role="status">وصلنا رأيك، شكراً. سُجّل باسم حسابك اليوم ولن يتكرر بالخطأ.</p>}
         <form
           className="auth-form clinic-request-form"
           onSubmit={(event) => {
