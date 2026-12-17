@@ -45,7 +45,7 @@ try {
   const home = await text(v);
   console.log("banner on the home screen=" + home.includes(line));
   console.log("banner link shown=" + (await v.locator("#home-banner a").count()));
-  console.log("doctors still listed=" + (await v.locator(".directory-card, .directory-clinic").count() > 0));
+  console.log("doctors still listed=" + (await v.locator(".clinic-card").count() > 0));
   console.log("filters still there=" + ((await v.locator("#directory-search").count()) === 1 && (await v.locator("#directory-specialty").count()) === 1));
   await v.screenshot({ path: "/downloads/ayadati-reception/O2-home-banner.png", fullPage: true });
   await v.locator("#home-banner-close").click();

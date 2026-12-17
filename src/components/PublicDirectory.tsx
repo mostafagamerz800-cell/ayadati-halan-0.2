@@ -157,21 +157,21 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
     if (!open) return;
     setBookingError("");
     if (!doctorId) {
-      setBookingError(ar ? "اختار الدكتور الأول." : "Pick a doctor first.");
+      setBookingError(ar ? "اختر الطبيب أولاً." : "Pick a doctor first.");
       return;
     }
     if (!slotId) {
-      setBookingError(ar ? "اختار ميعاد الأول." : "Pick a time first.");
+      setBookingError(ar ? "اختر الموعد أولاً." : "Pick a time first.");
       return;
     }
     if (name.trim().split(/\s+/).length < 2) {
-      setBookingError(ar ? "اكتب اسمك بالكامل (اسمين على الأقل)." : "Write your full name (at least two words).");
+      setBookingError(ar ? "اكتب اسمك بالكامل (كلمتان على الأقل)." : "Write your full name (at least two words).");
       return;
     }
     if (!uid) {
       // Keep what they typed and which clinic they were booking at, then send them to sign in.
       saveBookingDraft({ name, phone, type: "new", date: day, note: "", slotId, slotAt, clinicId: open.id, doctorId, doctorName: doctors.find((d) => d.id === doctorId)?.name || "" });
-      setBookingError(ar ? "سجّل دخولك الأول، وبعدين ارجع للعيادة وكمّل الحجز. البيانات اللي كتبتها محفوظة على الجهاز ده." : "Sign in first, then come back to this clinic and finish the booking. What you typed is kept on this device.");
+      setBookingError(ar ? "سجّل دخولك أولاً، ثم عد إلى العيادة وأكمل الحجز. البيانات التي كتبتها محفوظة على هذا الجهاز." : "Sign in first, then come back to this clinic and finish the booking. What you typed is kept on this device.");
       return;
     }
     setBookingBusy(true);
@@ -182,7 +182,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       pushNotice("booking", "تم حفظ حجزك", `الميعاد ${day} الساعة ${slotId.slice(11)}.`);
       loadSlots(open.id, day, doctorId);
     } catch (err) {
-      setBookingError(ar ? "الحجز ما اتحفظش. حدّث الصفحة وجرب تاني، ومفيش تأكيد قبل الحفظ." : "The booking was not saved. Refresh and try again; nothing is confirmed until it is saved.");
+      setBookingError(ar ? "لم يُحفظ الحجز. حدّث الصفحة وحاول مرة أخرى، ولا يوجد تأكيد قبل الحفظ." : "The booking was not saved. Refresh and try again; nothing is confirmed until it is saved.");
     } finally {
       setBookingBusy(false);
     }
@@ -232,7 +232,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
       )
       .catch(() => {
         setEntries([]);
-        setError(ar ? "تعذّر تحميل دليل العيادات. جرّب تاني." : "Could not load the directory. Try again.");
+        setError(ar ? "تعذّر تحميل دليل العيادات. حاول مرة أخرى." : "Could not load the directory. Try again.");
       });
   };
   useEffect(load, []);
@@ -317,14 +317,14 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 className="clinic-chat-fab"
                 type="button"
                 id="clinic-chat"
-                aria-label={ar ? "كلّم العيادة" : "Message the clinic"}
+                aria-label={ar ? "تواصل مع العيادة" : "Message the clinic"}
                 onClick={async () => {
                   await ensureMyThread(open.id, chat.name);
                   window.location.hash = "#/messages";
                 }}
               >
                 <MessageCircle size={20} />
-                <span>{ar ? "كلّم العيادة" : "Message"}</span>
+                <span>{ar ? "تواصل مع العيادة" : "Message"}</span>
               </button>
             )}
             <article className="directory-clinic-page">
@@ -349,11 +349,11 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               <dl className="directory-facts">
                 <div>
                   <dt>{ar ? "العنوان" : "Address"}</dt>
-                  <dd>{open.address || (ar ? "مش مذكور" : "Not given")}</dd>
+                  <dd>{open.address || (ar ? "غير مذكور" : "Not given")}</dd>
                 </div>
                 <div>
                   <dt>{ar ? "المواعيد" : "Hours"}</dt>
-                  <dd>{open.openFrom && open.openTo ? <Hours entry={open} ar={ar} /> : ar ? "مش مذكورة" : "Not given"}</dd>
+                  <dd>{open.openFrom && open.openTo ? <Hours entry={open} ar={ar} /> : ar ? "غير مذكورة" : "Not given"}</dd>
                 </div>
               </dl>
               <div className="directory-actions">
@@ -373,7 +373,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   </p>
                   <p className="field-hint">
                     {ar
-                      ? "الموعد مؤكد، ورقم دورك ظاهر في بوابة المريض. لو عندك سؤال، كلّم العيادة من هنا."
+                      ? "الموعد مؤكد، ورقم دورك ظاهر في بوابة المريض. إن كان لديك سؤال، تواصل مع العيادة من هنا."
                       : "The appointment is confirmed and your turn number is in your portal. If you have a question, message the clinic from here."}
                   </p>
                   <button
@@ -385,22 +385,22 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                       window.location.hash = "#/messages";
                     }}
                   >
-                    {ar ? "كلّم العيادة" : "Message the clinic"}
+                    {ar ? "تواصل مع العيادة" : "Message the clinic"}
                   </button>
                 </div>
               ) : (
                 <div className="directory-booking">
-                  <h2>{ar ? "احجز في العيادة دي" : "Book at this clinic"}</h2>
+                  <h2>{ar ? "احجز في هذه العيادة" : "Book at this clinic"}</h2>
                   {!uid && (
                     <div className="directory-empty">
                       <p>
                         {ar
-                          ? "الحجز محتاج حساب. سجّل دخولك أو اعمل حساب في بوابة المريض، وبعدين ارجع للعيادة دي واختار ميعادك."
+                          ? "الحجز يحتاج حساباً. سجّل دخولك أو أنشئ حساباً في بوابة المريض، ثم عد إلى هذه العيادة واختر موعدك."
                           : "Booking needs an account. Sign in or create one in the patient portal, then come back to this clinic and pick a time."}
                       </p>
                       <div className="directory-actions">
                         <button className="clinic-button primary" onClick={() => { window.location.hash = "#/portals"; }}>
-                          {ar ? "روح لبوابة المريض" : "Go to the patient portal"}
+                          {ar ? "انتقل إلى بوابة المريض" : "Go to the patient portal"}
                         </button>
                       </div>
                     </div>
@@ -409,9 +409,9 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                     <>
                   {doctors.length > 1 && (
                     <label className="directory-filter" htmlFor="booking-doctor">
-                      <span>{ar ? "الدكتور" : "Doctor"}</span>
+                      <span>{ar ? "الطبيب" : "Doctor"}</span>
                       <select id="booking-doctor" value={doctorId} onChange={(event) => setDoctorId(event.target.value)}>
-                        <option value="">{ar ? "اختار الدكتور" : "Pick a doctor"}</option>
+                        <option value="">{ar ? "اختر الطبيب" : "Pick a doctor"}</option>
                         {doctors.map((doctor) => (
                           <option key={doctor.id} value={doctor.id}>
                             {doctor.name}
@@ -427,10 +427,10 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                     <span>{ar ? "اليوم" : "Day"}</span>
                     <input id="booking-day" type="date" min={todayKey} value={day} onChange={(event) => setDay(event.target.value)} />
                   </label>
-                  {slots === null && <p role="status">{ar ? "بنجيب المواعيد المتاحة..." : "Loading available times..."}</p>}
+                  {slots === null && <p role="status">{ar ? "جارٍ تحميل المواعيد المتاحة..." : "Loading available times..."}</p>}
                   {slots !== null && slots.length === 0 && (
                     <p className="directory-empty">
-                      {ar ? "مفيش مواعيد فاضية في اليوم ده. جرّب يوم تاني." : "No free times that day. Try another day."}
+                      {ar ? "لا توجد مواعيد متاحة في هذا اليوم. جرّب يوماً آخر." : "No free times that day. Try another day."}
                     </p>
                   )}
                   {slots !== null && slots.length > 0 && (
@@ -473,7 +473,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   )}
                   <div className="directory-actions">
                     <button className="clinic-button primary" onClick={() => void submitBooking()} disabled={bookingBusy}>
-                      {bookingBusy ? (ar ? "بيتحفظ..." : "Saving...") : ar ? "أكد الحجز" : "Confirm the booking"}
+                      {bookingBusy ? (ar ? "جارٍ الحفظ..." : "Saving...") : ar ? "أكد الحجز" : "Confirm the booking"}
                     </button>
                   </div>
                     </>
@@ -498,10 +498,10 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
           </button>
           <div className="section-heading">
             <span className="eyebrow">{ar ? "الدليل" : "Directory"}</span>
-            <h1>{ar ? "الدكاترة المسجّلين" : "Registered doctors"}</h1>
+            <h1>{ar ? "الأطباء المسجّلون" : "Registered doctors"}</h1>
             <p>
               {ar
-                ? "كل دكتور هنا بياناته من ملف العيادة اللي هو مسجل فيها."
+                ? "كل طبيب هنا بياناته من ملف العيادة المسجَّل فيها."
                 : "Every clinic here is listed from the profile its owner saved."}
             </p>
           </div>
@@ -514,7 +514,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 type="search"
                 value={query}
                 onChange={(event) => setQuery(event.target.value)}
-                placeholder={ar ? "اسم الدكتور أو المنطقة" : "Doctor name or area"}
+                placeholder={ar ? "اسم الطبيب أو المنطقة" : "Doctor name or area"}
               />
             </label>
             <label className="directory-filter" htmlFor="directory-specialty">
@@ -538,14 +538,14 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               aria-pressed={openNow}
               onClick={() => setOpenNow((on) => !on)}
             >
-              {ar ? "مفتوح دلوقتي" : "Open now"}
+              {ar ? "مفتوح الآن" : "Open now"}
             </button>
             <label className="directory-filter" htmlFor="directory-stars">
               <span>{ar ? "التقييم" : "Rating"}</span>
               <select id="directory-stars" value={minStars} onChange={(event) => setMinStars(event.target.value)}>
                 <option value="all">{ar ? "أي تقييم" : "Any rating"}</option>
-                <option value="4">{ar ? "٤ نجوم أو أكتر" : "4 stars and up"}</option>
-                <option value="3">{ar ? "٣ نجوم أو أكتر" : "3 stars and up"}</option>
+                <option value="4">{ar ? "٤ نجوم أو أكثر" : "4 stars and up"}</option>
+                <option value="3">{ar ? "٣ نجوم أو أكثر" : "3 stars and up"}</option>
               </select>
             </label>
             <button
@@ -553,17 +553,17 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               type="button"
               id="directory-use-my-place"
               onClick={() => {
-                setPlaceNote(ar ? "بنجيب مكانك..." : "Finding your place...");
+                setPlaceNote(ar ? "جارٍ تحديد موقعك..." : "Finding your place...");
                 if (!navigator.geolocation) {
-                  setPlaceNote(ar ? "المتصفح مش بيدعم تحديد المكان." : "This browser cannot share a location.");
+                  setPlaceNote(ar ? "المتصفح لا يدعم تحديد الموقع." : "This browser cannot share a location.");
                   return;
                 }
                 navigator.geolocation.getCurrentPosition(
                   (position) => {
                     setMyPoint({ lat: position.coords.latitude, lon: position.coords.longitude });
-                    setPlaceNote(ar ? "القايمة مرتبة بالأقرب ليك." : "Sorted by the nearest to you.");
+                    setPlaceNote(ar ? "القائمة مرتبة بالأقرب إليك." : "Sorted by the nearest to you.");
                   },
-                  () => setPlaceNote(ar ? "مقدرناش نعرف مكانك، فالقايمة مش مرتبة بالمسافة." : "We could not get your place, so the list is not sorted by distance."),
+                  () => setPlaceNote(ar ? "تعذّر تحديد موقعك، فالقائمة غير مرتبة بالمسافة." : "We could not get your place, so the list is not sorted by distance."),
                   { timeout: 8000 },
                 );
               }}
@@ -580,7 +580,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
             <div className="auth-alert" role="alert">
               <p>{error}</p>
               <button className="clinic-button secondary" onClick={load}>
-                {ar ? "حاول تاني" : "Try again"}
+                {ar ? "حاول مرة أخرى" : "Try again"}
               </button>
             </div>
           )}
@@ -590,17 +590,17 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
               <p>
                 {!navigator.onLine
                   ? ar
-                    ? "مفيش اتصال بالإنترنت. القايمة بتتحمّل من السيرفر، جرّب تاني لما الاتصال يرجع."
+                    ? "لا يوجد اتصال بالإنترنت. تُحمَّل القائمة من السيرفر، حاول مرة أخرى عند عودة الاتصال."
                     : "No connection. The list comes from the server; try again when you are back online."
                   : ar
-                    ? "مفيش عيادات ظاهرة دلوقتي. لو الإنترنت عندك شغال، حدّث الصفحة وجرّب تاني."
+                    ? "لا توجد عيادات ظاهرة الآن. إن كان الإنترنت يعمل، حدّث الصفحة وحاول مرة أخرى."
                     : "No clinics are showing right now. If your connection is fine, refresh and try again."}
               </p>
             </div>
           )}
           {entries !== null && visible.length === 0 && entries.length > 0 && (
             <div className="directory-empty">
-              <p>{ar ? "مفيش نتائج مطابقة." : "No matches."}</p>
+              <p>{ar ? "لا توجد نتائج مطابقة." : "No matches."}</p>
             </div>
           )}
           <div className="clinic-grid services-grid">
@@ -616,7 +616,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                   {ratings[entry.id] && ratings[entry.id].count > 0
                     ? `${"\u2605"} ${ratings[entry.id].average.toFixed(1)} (${ratings[entry.id].count})`
                     : ar
-                      ? "لسه مفيش تقييم"
+                      ? "لا يوجد تقييم بعد"
                       : "No ratings yet"}
                 </p>
                 {(() => {
@@ -626,7 +626,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                     <p className="field-hint" id={"place-" + ((entry as unknown as { cardId?: string }).cardId || entry.id)}>
                       {away === null
                         ? ar
-                          ? "الموقع مش متحدد"
+                          ? "الموقع غير محدد"
                           : "Location not set"
                         : ar
                           ? `على بعد ${away < 1 ? "أقل من كيلو" : Math.round(away) + " كم"}`
@@ -646,7 +646,7 @@ export function PublicDirectory({ lang, clinicId, onOpenClinic, onBackToHome }: 
                 )}
                 <div className="card-actions">
                   <button className="clinic-button primary" onClick={() => onOpenClinic((entry as unknown as { clinicId?: string }).clinicId || entry.id)}>
-                    {ar ? "احجز مع الدكتور" : "Book with the doctor"}
+                    {ar ? "احجز مع الطبيب" : "Book with the doctor"}
                     <Arrow size={16} />
                   </button>
                 </div>
