@@ -11,7 +11,7 @@ import { ThemeToggle } from "./ThemeToggle";
 import "./billing.css";
 
 // ============================================================
-// محاسبة الدكاترة بالحجز — صفحة داخل موقع عيادتي حالا.
+// محاسبة الأطباء بالحجز — صفحة داخل موقع عيادتي حالا.
 // نفس منطق صفحة الفواتير المتفق عليه: شرائح هامشية على عدد
 // الحجوزات المؤكدة في الشهر (أول 50 بسعر، الـ100 اللي بعدهم بسعر
 // أقل، وفوق 150 بسعر أقل)، حد أدنى اختياري، وتحصيل يدوي.
@@ -297,7 +297,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
         <div className="portal-brand">
           <HeartPulse />
           <div>
-            عيادتي حالا<small>محاسبة الدكاترة بالحجز</small>
+            عيادتي حالا<small>محاسبة الأطباء بالحجز</small>
           </div>
         </div>
         <div className="bill-topbar-actions">
@@ -310,11 +310,11 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
 
       <main className="bill-main">
         <section className="bill-intro">
-          <span className="portal-eyebrow">فواتير الدكاترة</span>
-          <h1>محاسبة الدكاترة بالحجز</h1>
+          <span className="portal-eyebrow">فواتير الأطباء</span>
+          <h1>محاسبة الأطباء بالحجز</h1>
           <p>
-            عدد الحجوزات المؤكدة لكل دكتور في الشهر هو أساس الحساب. الأسعار اللي
-            تحت تقدر تعدّلها، والتحصيل بتسجله بنفسك.
+            عدد الحجوزات المؤكدة لكل طبيب في الشهر هو أساس الحساب. يمكنك تعديل
+            الأسعار أدناه، وتسجّل التحصيل بنفسك.
           </p>
         </section>
 
@@ -351,9 +351,9 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
           <span className="bill-card-label">الخطة</span>
           <h2>سعر الحجز حسب عدد الحجوزات</h2>
           <p>
-            الحساب بالشرائح: أول 50 حجز في الشهر بسعر الشريحة الأولى، والـ100
-            اللي بعدهم بسعر التانية، وأي حجز فوق 150 بسعر التالتة. مش سعر واحد
-            على كل الحجوزات.
+            الحساب بالشرائح: أول 50 حجزاً في الشهر بسعر الشريحة الأولى، ثم 100
+            حجز بسعر الشريحة الثانية، وكل حجز فوق 150 بسعر الشريحة الثالثة. وليس
+            سعراً واحداً على كل الحجوزات.
           </p>
           <div className="bill-prices">
             {data.tiers.map((tier, i) => (
@@ -384,17 +384,17 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
             </label>
           </div>
           <aside className="bill-note">
-            <strong>دي أرقام مبدئية.</strong> عدّل السعر والحد الأدنى على
-            مزاجك. التغيير بيسري على كل الشهور، مش الشهر المعروض بس.
+            <strong>هذه أرقام مبدئية.</strong> عدّل السعر والحد الأدنى كما تريد.
+            يسري التغيير على كل الشهور، وليس الشهر المعروض فقط.
           </aside>
         </section>
 
         <section className="bill-card">
-          <span className="bill-card-label">الدكاترة</span>
-          <h2>قائمة الدكاترة</h2>
+          <span className="bill-card-label">الأطباء</span>
+          <h2>قائمة الأطباء</h2>
           {rows.length === 0 ? (
             <p className="bill-empty">
-              لسه مفيش دكاترة. أضف أول دكتور تحت، أو املأ بيانات تجريبية للعرض.
+              لا يوجد أطباء بعد. أضف أول طبيب أدناه، أو املأ بيانات تجريبية للعرض.
             </p>
           ) : (
             <ul className="bill-doctors">
@@ -430,7 +430,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
           )}
           <div className="bill-add">
             <label className="bill-field">
-              <span>اسم الدكتور</span>
+              <span>اسم الطبيب</span>
               <input
                 value={nameDraft}
                 onChange={(e) => setNameDraft(e.target.value)}
@@ -446,7 +446,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
               />
             </label>
             <button className="bill-button primary" onClick={addDoctor} disabled={!nameDraft.trim()}>
-              <Plus size={16} /> أضف دكتور
+              <Plus size={16} /> أضف طبيباً
             </button>
           </div>
         </section>
@@ -454,7 +454,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
         {selected && (
           <section className="bill-card">
             <span className="bill-card-label">كشف الحساب</span>
-            <h2>كشف دكتور واحد</h2>
+            <h2>كشف طبيب واحد</h2>
             <div className="bill-facts small">
               <div className="bill-fact">
                 <span>حجوزات مؤكدة</span>
@@ -485,7 +485,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
             <div className="bill-actions">
               <button className="bill-button secondary" onClick={copyStatement}>
                 {copied ? <Check size={16} /> : <Copy size={16} />}
-                {copied ? "اتنسخ" : "انسخ الكشف"}
+                {copied ? "تم النسخ" : "انسخ الكشف"}
               </button>
               <button
                 className={`bill-button ${selected.paid ? "secondary" : "primary"}`}
@@ -496,7 +496,7 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
             </div>
             <aside className="bill-note">
               <strong>طريقة التحصيل.</strong> التحصيل يدوي: فودافون كاش أو
-              إنستاباي. الصفحة بتسجل إنه اتحصّل وبس، ومفيش أي دفع أونلاين ولا
+              إنستاباي. وتسجّل الصفحة أنه تم التحصيل فقط، دون أي دفع إلكتروني أو
               ربط بواتساب.
             </aside>
           </section>
@@ -506,10 +506,10 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
           <section className="bill-card">
             <span className="bill-card-label">تسجيل</span>
             <h2>أضف حجز أو اطرحه</h2>
-            <p>الحجز اللي جالك في العيادة سجّله هنا عشان يتحسب في الشهر.</p>
+            <p>سجّل هنا الحجز الذي وصلك في العيادة ليُحسب في الشهر.</p>
             <div className="bill-entry">
               <label className="bill-field">
-                <span>الدكتور</span>
+                <span>الطبيب</span>
                 <select value={entryTarget?.id || ""} onChange={(e) => setEntryDoctor(e.target.value)}>
                   {data.doctors.map((d) => (
                     <option key={d.id} value={d.id}>
@@ -528,10 +528,10 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
               </label>
               <div className="bill-actions">
                 <button className="bill-button primary" onClick={() => addBooking(1)}>
-                  سجّل حجز
+                  سجّل حجزاً
                 </button>
                 <button className="bill-button secondary" onClick={() => addBooking(-1)}>
-                  اطرح حجز
+                  اطرح حجزاً
                 </button>
               </div>
             </div>
@@ -540,20 +540,20 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
 
         <section className="bill-card">
           <span className="bill-card-label">البيانات</span>
-          <h2>البيانات دي على الجهاز ده</h2>
+          <h2>هذه البيانات على هذا الجهاز</h2>
           <ul className="bill-datanotes">
             <li>
-              <strong>مكان الحفظ:</strong> جهازك ده بس، مش على سيرفر الموقع. لو
-              فتحت الصفحة من موبايل تاني هتلاقيها فاضية.
+              <strong>مكان الحفظ:</strong> هذا الجهاز فقط، وليس على سيرفر الموقع. إذا
+              فتحت الصفحة من هاتف آخر ستجدها فارغة.
             </li>
             <li>
-              <strong>النسخ الاحتياطي:</strong> انسخ الأرقام من الكشف قبل ما
-              تمسح بيانات المتصفح.
+              <strong>النسخ الاحتياطي:</strong> انسخ الأرقام من الكشف قبل مسح
+              بيانات المتصفح.
             </li>
             {data.demo && (
               <li>
-                <strong>بيانات تجريبية:</strong> 6 دكاترة وأرقام حجوزات معمولة
-                للعرض، مش حجوزات حقيقية.
+                <strong>بيانات تجريبية:</strong> ستة أطباء وأرقام حجوزات للعرض
+                فقط، وليست حجوزات حقيقية.
               </li>
             )}
           </ul>
@@ -570,9 +570,9 @@ export function BillingPage({ onBack }: { onBack: () => void }) {
         </section>
 
         <p className="bill-closing">
-          الحجوزات الحقيقية لسه بتتسجل هنا بإيدك، لحد ما الموقع نفسه يبتدي
-          يسجلها في قاعدة البيانات. الأسعار والحد الأدنى من اختيارك وقابلة
-          للتعديل. مفيش دفع أونلاين ومفيش ربط بواتساب.
+          الحجوزات الحقيقية تُسجَّل هنا يدوياً، إلى أن يبدأ الموقع بتسجيلها
+          في قاعدة البيانات. الأسعار والحد الأدنى من اختيارك وقابلة للتعديل.
+          ولا يوجد دفع إلكتروني ولا ربط بواتساب.
         </p>
       </main>
     </div>

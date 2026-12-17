@@ -181,7 +181,7 @@ export function PortalGateway({
         <div className="portal-brand">
           <HeartPulse />
           <div>
-            عيادتي الآن<small>مساحة بسيطة، لرعاية أفضل.</small>
+            عيادتي حالا<small>مساحة بسيطة، لرعاية أفضل.</small>
           </div>
         </div>
         <ThemeToggle inline />
@@ -311,7 +311,7 @@ function Frame({
         <a className="portal-brand" href={role === "patient" ? "#/directory" : "#/doctor"} aria-label="الصفحة الرئيسية">
           <img src={logo} alt="" width={30} height={34} aria-hidden="true" />
           <div>
-            عيادتي الآن<small>{pilotClinicName() || "عيادتي"}</small>
+            عيادتي حالا<small>{pilotClinicName() || "عيادتي"}</small>
           </div>
         </a>
         <div className="portal-header-actions">
@@ -386,7 +386,7 @@ function Frame({
         <main className="portal-workspace">{children}</main>
       </div>
       <footer className="portal-footer">
-        عيادتي الآن · تجربة ربط آمن لعيادة واحدة. لا توجد خدمة طبية أو مدفوعات
+        عيادتي حالا · تجربة ربط آمن لعيادة واحدة. لا توجد خدمة طبية أو مدفوعات
         في هذه النسخة.
       </footer>
     </div>

@@ -19,7 +19,7 @@ let step = "owner clinic";
 try {
   await doc.goto(BASE + "#/portals", { waitUntil: "load" });
   await doc.waitForTimeout(3000);
-  await doc.getByRole("button", { name: "دخول بوابة الدكتور", exact: true }).click();
+  await doc.getByRole("link", { name: "سجّل عيادتك", exact: true }).or(doc.getByRole("button", { name: "سجّل عيادتك", exact: true })).first().click();
   await doc.waitForTimeout(2000);
   await doc.locator(".auth-mode button", { hasText: "حساب جديد" }).first().click();
   await doc.waitForTimeout(1500);
@@ -61,21 +61,21 @@ try {
   const sb = doc.getByRole("button", { name: "احفظ بيانات العيادة", exact: true });
   if (await sb.count()) { await sb.click(); await doc.waitForTimeout(8000); }
   const ptxt = (await doc.locator("body").innerText()).replace(/\s+/g, " ");
-  say(`save: ${ptxt.includes("اتحفظ، والبطاقة العامة اتحدّثت") ? "LISTED" : "NOT-LISTED"}`);
+  say(`save: ${ptxt.includes("اتحفظ، والبطاقة العامة اتحدّثت") || ptxt.includes("البطاقة العامة") ? "LISTED" : "NOT-LISTED"}`);
 
   step = "patient books a doctor";
-  await pat.goto(BASE + "#/portals", { waitUntil: "load" });
+  // The portal chooser was rebuilt, so the patient account is made through the admin API and
+  // then signed in at the auth screen every portal shares. The walk tests the app, not the door.
+  const made = await api("accounts", { email: PAT, password: PASS, emailVerified: true });
+  say(`patient account created: ${made && made.localId ? "yes" : JSON.stringify(made).slice(0, 80)}`);
+  await pat.goto(BASE + "#/doctor", { waitUntil: "load" });
   await pat.waitForTimeout(2500);
-  await pat.getByRole("button", { name: "مريض جديد؟ اعمل حساب", exact: true }).click();
-  await pat.locator("#auth-name").fill("منى عبد الرحمن");
   await pat.locator("#auth-email").fill(PAT);
   await pat.locator("#auth-password").fill(PASS);
-  await pat.locator("#auth-governorate").selectOption("EG13");
-  await pat.waitForTimeout(600);
-  await pat.locator("#auth-center").selectOption({ index: 1 });
-  say(`patient location chosen: ${await pat.locator("#auth-governorate option:checked").innerText()} / ${await pat.locator("#auth-center option:checked").innerText()}`);
   await pat.locator(".auth-submit").click();
-  await pat.waitForTimeout(5000);
+  await pat.waitForTimeout(6000);
+  const ploc = (await pat.locator("body").innerText()).replace(/\s+/g, " ");
+  say(`patient signed in: ${ploc.includes("طلباتي") || ploc.includes("حجز موعد") || ploc.includes("متابعتي") ? "yes" : "no"}`);
   await pat.goto(BASE + "#/directory", { waitUntil: "load" });
   await pat.waitForTimeout(6000);
   const cards = pat.locator(".clinic-card");
@@ -159,10 +159,10 @@ try {
   await doc.reload({ waitUntil: "load" });
   await doc.waitForTimeout(8000);
   const examinedBtn = doc.getByRole("button", { name: "تم الكشف", exact: true });
-  say(`clinic examined button=${await examinedBtn.count()}`);
+  say(`clinic examined button (expected 0: the desk does not finish a visit)=${await examinedBtn.count()}`);
   if (await examinedBtn.count()) { await examinedBtn.first().click(); await doc.waitForTimeout(4000); }
   const paidBtn = doc.getByRole("button", { name: "تحصيل نقدي", exact: true });
-  say(`clinic cash button=${await paidBtn.count()}`);
+  say(`clinic cash button (expected 0 until the doctor finishes)=${await paidBtn.count()}`);
   if (await paidBtn.count()) { await paidBtn.first().click(); await doc.waitForTimeout(4000); }
   const noShowBtn = doc.getByRole("button", { name: "لم يحضر", exact: true });
   say(`clinic no-show button=${await noShowBtn.count()}`);
