@@ -53,7 +53,8 @@ try {
   await save.click();
   await p.waitForTimeout(9000);
   const after = await text();
-  console.log("saved and listed message=" + (after.includes("اتحفظ") || after.includes("البطاقة العامة")));
+  // A successful save navigates straight into the doctor portal, so the proof is landing there.
+  console.log("landed in the doctor portal=" + after.includes("مساحة الدكتور"));
   const shown = after.match(/(الطلب ما اتبعتش|بطاقتها ما ظهرتش|اتحفظ[^.]{0,160})/);
   console.log("what the page says=" + (shown ? shown[0].slice(0, 200) : "nothing"));
   console.log("page text after save=" + after.slice(0, 420));
