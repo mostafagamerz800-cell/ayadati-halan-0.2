@@ -66,7 +66,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       } catch {
         // Someone whose account cannot read the clinic document (a patient, say) reaches this
         // route by URL. Say so on the screen instead of leaving an unhandled failure behind.
-        if (live && !filled) setLoadError("مقدرناش نحمّل بيانات العيادة من الحساب ده.");
+        if (live && !filled) setLoadError("تعذّر تحميل بيانات العيادة من هذا الحساب.");
         return;
       }
       if (!live || !loaded || filled) return;
@@ -118,16 +118,16 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       const result = await saveClinicProfile({ ...input, id: profile.id });
       setSaved(
         result.listed
-          ? "اتحفظ، والبطاقة العامة اتحدّثت."
+          ? "تم الحفظ، وحُدّثت البطاقة العامة."
           : result.reason === "inactive"
-            ? "اتحفظ. العيادة مش مفعّلة، فالبطاقة العامة مش هتظهر."
-            : "اتحفظ، بس البطاقة العامة ما اتنشرتش. السبب: " + (result.reason || "غير معروف"),
+            ? "تم الحفظ. العيادة غير مفعّلة، فلن تظهر البطاقة العامة."
+            : "تم الحفظ، لكن البطاقة العامة لم تُنشر. السبب: " + (result.reason || "غير معروف"),
       );
       const oldPrice = Number((profile as unknown as { pricePiastres?: number }).pricePiastres || 0);
       setProfile({ ...profile, ...input, listed: result.listed });
       if (input.pricePiastres !== oldPrice) await offerPriceNotice(profile.id, input.pricePiastres);
     } catch {
-      setError("التغيير ما اتحفظش. راجع البيانات وحاول تاني.");
+      setError("لم يُحفظ التغيير. راجع البيانات وحاول مرة أخرى.");
     } finally {
       setBusy(false);
     }
@@ -146,7 +146,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       setNotice({
         pricePiastres,
         recipients,
-        body: `سعر الكشف في ${name || "العيادة"} بقى ${egp} جنيه من أول النهاردة. الحجوزات اللي قبل كده بسعرها القديم.`,
+        body: `أصبح سعر الكشف في ${name || "العيادة"} ${egp} جنيهاً من اليوم. الحجوزات السابقة تبقى بسعرها القديم.`,
         state: "idle",
         message: "",
       });
@@ -162,9 +162,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
     setNotice({ ...notice, state: "sending", message: "" });
     try {
       const result = await sendPriceBroadcast(profile.id, notice.pricePiastres, notice.body, notice.recipients);
-      setNotice({ ...notice, state: "sent", message: `اتبعتت لـ ${result.sent} مريض.` });
+      setNotice({ ...notice, state: "sent", message: `أُرسلت إلى ${result.sent} مريضاً.` });
     } catch {
-      setNotice({ ...notice, state: "failed", message: "الرسالة ما اتبعتتش. حاول تاني." });
+      setNotice({ ...notice, state: "failed", message: "لم تُرسل الرسالة. حاول مرة أخرى." });
     }
   };
 
@@ -197,25 +197,25 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
         </button>
       </div>
       <p className="clinic-profile-sub">
-        البيانات دي هي اللي بتظهر للمرضى في الدليل، وهي نفس اللي بتوصل للمساعد عشان يجاوب على
-        أسئلة المكان. العنوان ولينك الخريطة لازم يكونوا صح.
+        هذه البيانات هي التي تظهر للمرضى في الدليل، وهي نفسها التي تصل إلى المساعد للإجابة عن
+        أسئلة المكان. يجب أن يكون العنوان ورابط الخريطة صحيحين.
       </p>
       <form className="auth-form clinic-request-form" onSubmit={submit} noValidate>
         <label htmlFor="profile-name">اسم العيادة</label>
         <div className="auth-input-wrap">
           <input id="profile-name" maxLength={100} value={name} onChange={(e) => setName(e.target.value)} />
         </div>
-        <label htmlFor="profile-doctor">اسم الدكتور</label>
+        <label htmlFor="profile-doctor">اسم الطبيب</label>
         <div className="auth-input-wrap">
           <input id="profile-doctor" maxLength={100} value={doctorName} onChange={(e) => setDoctorName(e.target.value)} />
         </div>
         <p className="auth-hint">
-          اكتب الاسم بس من غير لقب. هيتعرض كـ «{doctorDisplayName(doctorName) || "د. اسم الدكتور"}».
+          اكتب الاسم دون لقب. سيظهر كـ «{doctorDisplayName(doctorName) || "د. اسم الطبيب"}».
         </p>
         <label htmlFor="profile-specialty">التخصص</label>
         <div className="auth-input-wrap">
           <select id="profile-specialty" value={specialtyId} onChange={(e) => setSpecialtyId(e.target.value)}>
-            <option value="">اختار التخصص</option>
+            <option value="">اختر التخصص</option>
             {SPECIALTIES.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.ar}
@@ -246,11 +246,11 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             placeholder="مثال: 150"
           />
         </div>
-        <label htmlFor="profile-open-from">ميعاد الفتح</label>
+        <label htmlFor="profile-open-from">موعد الفتح</label>
         <div className="auth-input-wrap">
           <input id="profile-open-from" type="time" value={openFrom} onChange={(e) => setOpenFrom(e.target.value)} />
         </div>
-        <label htmlFor="profile-open-to">ميعاد القفل</label>
+        <label htmlFor="profile-open-to">موعد الإغلاق</label>
         <div className="auth-input-wrap">
           <input id="profile-open-to" type="time" value={openTo} onChange={(e) => setOpenTo(e.target.value)} />
         </div>
@@ -264,9 +264,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             ))}
           </select>
         </div>
-        <p className="auth-hint">أيام العمل: علّم الأيام اللي العيادة مقفولة فيها.</p>
+        <p className="auth-hint">أيام العمل: حدّد الأيام التي تكون فيها العيادة مغلقة.</p>
         <div className="clinic-week" role="group" aria-label="أيام الأسبوع">
-          {["الأحد", "الاتنين", "التلات", "الأربع", "الخميس", "الجمعة", "السبت"].map((label, day) => {
+          {["الأحد", "الاثنين", "الثلاثاء", "الأربعاء", "الخميس", "الجمعة", "السبت"].map((label, day) => {
             const closed = closedDays.includes(day);
             return (
               <button
@@ -280,7 +280,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
                 }
               >
                 {label}
-                <small>{closed ? "مقفول" : "شغّال"}</small>
+                <small>{closed ? "مغلق" : "يعمل"}</small>
               </button>
             );
           })}
@@ -295,7 +295,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
               setCenter("");
             }}
           >
-            <option value="">اختار المحافظة</option>
+            <option value="">اختر المحافظة</option>
             {EGYPT_GOVERNORATES.map((gov) => (
               <option key={gov.id} value={gov.id}>
                 {gov.name}
@@ -308,7 +308,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             <label htmlFor="profile-center">المركز / القسم</label>
             <div className="auth-input-wrap">
               <select id="profile-center" value={center} onChange={(e) => setCenter(e.target.value)}>
-                <option value="">اختار المركز</option>
+                <option value="">اختر المركز</option>
                 {(EGYPT_GOVERNORATES.find((g) => g.id === governorate)?.centers || []).map((c) => (
                   <option key={c.id} value={c.id}>
                     {c.name}
@@ -316,7 +316,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
                 ))}
               </select>
             </div>
-            <p className="auth-hint">المكان ده هو اللي بيحدد ترتيب عيادتك في القايمة للمرضى القريبين.</p>
+            <p className="auth-hint">هذا المكان هو ما يحدد ترتيب عيادتك في القائمة للمرضى القريبين.</p>
           </>
         )}
         <label htmlFor="profile-address">عنوان العيادة</label>
@@ -328,7 +328,7 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             onChange={(e) => setAddress(e.target.value)}
           />
         </div>
-        <label htmlFor="profile-maps">لينك العيادة على خرائط جوجل</label>
+        <label htmlFor="profile-maps">رابط العيادة على خرائط جوجل</label>
         <div className="auth-input-wrap">
           <input
             id="profile-maps"
@@ -368,9 +368,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       </form>
       {notice && (
         <section className="clinic-profile-notice" id="price-notice" dir="rtl">
-          <h2>سعر الكشف اتغيّر</h2>
+          <h2>تغيّر سعر الكشف</h2>
           <p>
-            فيه {notice.recipients.length} مريض حجزوا في العيادة قبل كده. تحب تبلّغهم بالسعر الجديد؟
+            هناك {notice.recipients.length} مريضاً حجزوا في العيادة سابقاً. هل تريد إبلاغهم بالسعر الجديد؟
           </p>
           <label htmlFor="price-notice-body">نص الرسالة</label>
           <div className="auth-input-wrap">
@@ -396,20 +396,20 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
               onClick={() => void sendNotice()}
             >
               {notice.state === "sent"
-                ? "اتبعتت"
-                : `ابعت لـ ${notice.recipients.length} مريض`}
+                ? "تم الإرسال"
+                : `أرسل إلى ${notice.recipients.length} مريضاً`}
             </button>
             <button className="portal-button" type="button" onClick={() => setNotice(null)}>
-              مش دلوقتي
+              ليس الآن
             </button>
           </div>
         </section>
       )}
       <section className="clinic-profile-facts">
-        <h2>اللي المساعد هيقوله عن العيادة</h2>
+        <h2>ما سيقوله المساعد عن العيادة</h2>
         <pre>{factSheet}</pre>
         <p className="clinic-profile-sub">
-          التخصص المسجّل: {specialtyLabel(specialtyId, specialtyCustom, "ar") || "لسه مش متحدد"}
+          التخصص المسجّل: {specialtyLabel(specialtyId, specialtyCustom, "ar") || "لم يُحدَّد بعد"}
         </p>
       </section>
     </main>
