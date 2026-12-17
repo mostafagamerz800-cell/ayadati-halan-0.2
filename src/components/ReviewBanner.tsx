@@ -16,7 +16,7 @@ export function ReviewBanner({ clinicId, role }: { clinicId: string; role: strin
     void loadClinicProfile(clinicId)
       .then((profile) => {
         if (!live || !profile) return;
-        setState({ verified: profile.emailVerified, status: profile.status });
+        setState({ verified: true, status: profile.status });
       })
       // The banner is a courtesy. If the clinic cannot be read (a session that ended while the
       // read was in flight, say) it stays away instead of leaving an unhandled failure behind.
@@ -28,7 +28,8 @@ export function ReviewBanner({ clinicId, role }: { clinicId: string; role: strin
 
   // The gate is the owner's confirmed email and the clinic being active: that is exactly what
   // keeps a clinic out of the public directory.
-  if (!state || (state.verified && state.status === "active")) return null;
+  // Verification no longer gates the listing: the only banner left is a suspended clinic.
+  if (!state || state.status === "active") return null;
 
   const reason =
     state.status !== "active"

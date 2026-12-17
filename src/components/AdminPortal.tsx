@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { CheckCircle2, Clock3, LogOut, ShieldCheck, Stethoscope } from "lucide-react";
-import { approveClinic, listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
+import { listClinics, setClinicStatus, type PendingClinic } from "../lib/pilotBackend";
+import { specialtyLabel } from "../lib/clinicProfile";
 import { loadAnnouncementForAdmin, saveAnnouncement } from "../lib/announcements";
 import { listFeedback, type FeedbackRow } from "../lib/feedback";
 import { doctorDisplayName } from "../lib/clinicProfile";
@@ -18,7 +19,6 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
-  const [specialty, setSpecialty] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<FeedbackRow[]>([]);
   const [feedbackError, setFeedbackError] = useState("");
   const [bannerText, setBannerText] = useState("");
@@ -57,8 +57,13 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     setBusy(clinic.id);
     setError("");
     try {
-      await setClinicStatus(clinic.id, clinic.status === "active" ? "suspended" : "active");
+      const next = clinic.status === "active" ? "suspended" : "active";
+      const result = await setClinicStatus(clinic.id, next);
       await load();
+      // Reactivating has to put the card back, not just flip a flag: say so when it does not.
+      if (next === "active" && result && result.listed === false) {
+        setError("العيادة اترجعت، بس بطاقتها ما رجعتش للدليل. السبب: " + (result.reason || "غير معروف"));
+      }
     } catch {
       setError("التغيير ما اتحفظش. حاول تاني.");
     } finally {
@@ -66,21 +71,6 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
     }
   };
 
-  const approve = async (clinic: PendingClinic) => {
-    if (busy) return;
-    setBusy(clinic.id);
-    setError("");
-    try {
-      // The admin types the specialty in their own words, so it is stored as the clinic's own
-      // wording rather than as a picked id: the two are kept apart on purpose.
-      await approveClinic(clinic, "other", (specialty[clinic.id] || "").trim().slice(0, 100));
-      await load();
-    } catch {
-      setError("الموافقة ما اتحفظتش. حدّث الصفحة وحاول تاني.");
-    } finally {
-      setBusy("");
-    }
-  };
 
   const saveBanner = async () => {
     if (bannerState === "saving") return;
@@ -92,9 +82,6 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
       setBannerState("failed");
     }
   };
-
-  const pending = rows.filter((r) => r.status === "pending");
-  const others = rows.filter((r) => r.status !== "pending");
 
   return (
     <div className="admin-app" dir="rtl">
@@ -148,73 +135,51 @@ export function AdminPortal({ onBack, onLogout }: { onBack: () => void; onLogout
         </div>
       </section>
 
-      <section className="portal-panel">
+      <section className="portal-panel" id="admin-clinics-panel">
         <div className="portal-section-heading">
-          <h2>عيادات موقوفة أو قديمة</h2>
-          <span className="portal-count">{pending.length}</span>
+          <h2>العيادات</h2>
+          <span className="portal-count">{rows.length}</span>
         </div>
+        <p className="admin-hint">
+          كل عيادة تظهر في الدليل بمجرد تسجيلها. الإيقاف هو الإجراء الوحيد، وهو يخفيها من الدليل فورًا.
+        </p>
         {loading ? (
-          <p role="status">بنجيب الطلبات...</p>
-        ) : pending.length === 0 ? (
-          <p className="portal-muted">مفيش طلبات جديدة.</p>
+          <p role="status">جارٍ تحميل العيادات...</p>
+        ) : rows.length === 0 ? (
+          <p className="portal-muted">لا توجد عيادات مسجلة بعد.</p>
         ) : (
           <div className="admin-list">
-            {pending.map((clinic) => (
-              <article key={clinic.id} className="admin-row" data-clinic-id={clinic.id}>
-                <div className="admin-row-main">
-                  <h3><Stethoscope size={17} /> {clinic.name || clinic.id}</h3>
-                  <small>
-                    {doctorDisplayName(clinic.doctorName)} · <bdi dir="ltr">{clinic.phone}</bdi>
-                  </small>
-                  <small className="admin-muted">المعرّف: <bdi dir="ltr">{clinic.id}</bdi></small>
-                </div>
-                <label className="admin-specialty">
-                  التخصص
-                  <input
-                    value={specialty[clinic.id] || ""}
-                    onChange={(e) => setSpecialty((s) => ({ ...s, [clinic.id]: e.target.value }))}
-                    placeholder="باطنة، أطفال، جلدية..."
-                    maxLength={100}
-                  />
-                </label>
-                <button
-                  className="portal-button primary"
-                  disabled={!!busy}
-                  onClick={() => void approve(clinic)}
-                >
-                  <CheckCircle2 size={16} /> {busy === clinic.id ? "جاري الموافقة..." : "موافقة وتفعيل"}
-                </button>
-              </article>
-            ))}
-          </div>
-        )}
-      </section>
-
-      <section className="portal-panel">
-        <div className="portal-section-heading">
-          <h2>عيادات مسجلة</h2>
-          <span className="portal-count">{others.length}</span>
-        </div>
-        {others.length === 0 ? (
-          <p className="portal-muted">لسه مفيش عيادة نشطة.</p>
-        ) : (
-          <div className="admin-list">
-            {others.map((clinic) => (
-              <article key={clinic.id} className="admin-row compact" data-clinic-id={clinic.id}>
-                <div className="admin-row-main">
+            {rows.map((clinic) => (
+              <article key={clinic.id} className="admin-clinic" data-clinic-id={clinic.id}>
+                <header>
                   <h3>{clinic.name || clinic.id}</h3>
-                  <small>{clinic.doctorName}</small>
+                  <span className={`admin-status ${clinic.status}`}>
+                    {clinic.status === "active" ? "ظاهرة في الدليل" : "موقوفة"}
+                  </span>
+                </header>
+                <dl className="admin-facts">
+                  <div><dt>الطبيب</dt><dd>{doctorDisplayName(clinic.doctorName) || "—"}</dd></div>
+                  <div><dt>التخصص</dt><dd>{specialtyLabel(clinic.specialtyId, clinic.specialtyCustom) || "—"}</dd></div>
+                  <div><dt>الموقع</dt><dd>{[clinic.governorate, clinic.center].filter(Boolean).join(" · ") || "غير محدد"}</dd></div>
+                  <div><dt>الهاتف</dt><dd><bdi dir="ltr">{clinic.phone || "—"}</bdi></dd></div>
+                  <div><dt>سعر الكشف</dt><dd>{clinic.pricePiastres ? `${Math.round(clinic.pricePiastres / 100)} جنيه` : "—"}</dd></div>
+                  <div><dt>حجوزات الشهر</dt><dd>{clinic.monthCount}</dd></div>
+                  <div><dt>آخر نشاط</dt><dd>{clinic.updatedAt ? new Date(clinic.updatedAt).toLocaleString("ar-EG", { dateStyle: "medium", timeStyle: "short" }) : "—"}</dd></div>
+                  <div><dt>تاريخ التسجيل</dt><dd>{clinic.createdAt ? new Date(clinic.createdAt).toLocaleDateString("ar-EG") : "—"}</dd></div>
+                </dl>
+                <div className="admin-row-actions">
+                  <button
+                    className="portal-button"
+                    id={`clinic-toggle-${clinic.id}`}
+                    disabled={!!busy}
+                    onClick={() => void toggle(clinic)}
+                  >
+                    {busy === clinic.id ? "جارٍ التنفيذ..." : clinic.status === "active" ? "إيقاف العيادة" : "إعادة التفعيل"}
+                  </button>
+                  <a className="portal-button" href={`#/directory/${clinic.id}`} id={`clinic-view-${clinic.id}`}>
+                    عرض الصفحة
+                  </a>
                 </div>
-                <span className={`admin-status ${clinic.status}`}>
-                  <Clock3 size={14} /> {clinic.status === "active" ? "نشطة" : clinic.status}
-                </span>
-                <button
-                  className="portal-button"
-                  disabled={!!busy}
-                  onClick={() => void toggle(clinic)}
-                >
-                  {clinic.status === "active" ? "إيقاف" : "تفعيل"}
-                </button>
               </article>
             ))}
           </div>

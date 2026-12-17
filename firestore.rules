@@ -337,11 +337,10 @@ service cloud.firestore {
     // The public clinic directory: only the fields a visitor needs, readable by anyone.
     match /clinicDirectory/{c} {
       allow get, list: if true;
-      // A clinic is usable the moment it is created. Being listed to patients is a separate,
-      // verifiable step: the owner must have confirmed the email on their account, which
-      // Firebase checks for us in the token. No human waits, and no code is sent.
+      // A clinic is listed the moment it is created. There is no review and no confirmation
+      // step: the owner of an active clinic writes its own public card, and nobody else can.
+      // Suspending the clinic is the only thing that takes the card out again.
       allow create, update: if (isAdmin() || (signed()
-          && request.auth.token.email_verified == true
           && exists(clinicPath(c)) && get(clinicPath(c)).data.ownerUid == request.auth.uid
           && get(clinicPath(c)).data.status == 'active'))
         && request.resource.data.keys().hasOnly(['id', 'name', 'specialtyId', 'specialtyCustom', 'address',
@@ -910,9 +909,9 @@ service cloud.firestore {
           && d.slotMinutes is int && d.slotMinutes >= 5 && d.slotMinutes <= 120;
       }
       allow get, list: if true;
-      // Listed only for a clinic whose owner has a confirmed email, exactly like the clinic card.
+      // Listed for the owner of an active clinic, exactly like the clinic card: no confirmation
+      // step, no review, and nobody else can write a doctor's card.
       allow create, update: if (isAdmin() || (signed()
-          && request.auth.token.email_verified == true
           && exists(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId))
           && get(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)).data.ownerUid == request.auth.uid
           && get(/databases/$(database)/documents/clinics/$(request.resource.data.clinicId)).data.status == 'active'))

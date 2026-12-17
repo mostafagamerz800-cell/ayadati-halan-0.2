@@ -524,12 +524,13 @@ export async function contactPhones(ids:string[]):Promise<Record<string,string>>
 }
 
 // ---- admin: approve clinics, read the directory ----
-export type PendingClinic={id:string;name:string;doctorName:string;phone:string;status:string;ownerUid:string;createdAt:number};
+export type PendingClinic={id:string;name:string;doctorName:string;phone:string;status:string;ownerUid:string;createdAt:number;
+ updatedAt:number;specialtyId:string;specialtyCustom:string;governorate:string;center:string;monthCount:number;pricePiastres:number};
 export async function listClinics():Promise<PendingClinic[]>{
  const snap=await getDocs(collection(db,'clinics'));
  return snap.docs.map(d=>{
   const x=d.data();
-  return {id:String(x.id||d.id),name:String(x.name||''),doctorName:String(x.doctorName||''),phone:String(x.phone||''),status:String(x.status||'pending'),ownerUid:String(x.ownerUid||''),createdAt:Number(x.createdAt||0)};
+  return {id:String(x.id||d.id),name:String(x.name||''),doctorName:String(x.doctorName||''),phone:String(x.phone||''),status:String(x.status||'active'),ownerUid:String(x.ownerUid||''),createdAt:Number(x.createdAt||0),updatedAt:Number(x.updatedAt||0),specialtyId:String(x.specialtyId||''),specialtyCustom:String(x.specialtyCustom||''),governorate:String(x.governorate||''),center:String(x.center||''),monthCount:Number(x.monthCount||0),pricePiastres:Number(x.pricePiastres||0)};
  });
 }
 // One approval: the clinic goes active, the owner becomes its doctor, and the owner's
@@ -568,7 +569,7 @@ export async function listDirectory():Promise<DirectoryEntry[]>{
 // A doctor signs up a clinic and starts working in it immediately: the clinic is active, the
 // owner is its doctor, and the account pointer is written in the same batch. No approval step,
 // no waiting for a human. The public listing is a separate step (publishDirectory).
-export async function createClinic(input:ClinicProfileInput):Promise<string>{
+export async function createClinic(input:ClinicProfileInput):Promise<{id:string;listed:boolean;reason?:string}>{
  const user=auth.currentUser;
  if(!user||user.isAnonymous)throw Error('Sign in first');
  const phone=normalizeEgyptianMobile(input.phone);
@@ -609,11 +610,21 @@ export async function createClinic(input:ClinicProfileInput):Promise<string>{
  });
  await batch.commit();
  window.localStorage.setItem(REQUEST_KEY,id);
- return id;
+ // One step means the clinic is in the directory the moment it is created: publish its own
+ // listing and its doctor card now, instead of waiting for a later profile save. If that
+ // publish is refused, say so loudly and carry the reason out with the id, so a caller (and a
+ // walk) can see it instead of a clinic that quietly never appears.
+ const published=await saveClinicProfile({...input,id});
+ if(!published.listed){
+  const reason=published.reason||'unknown';
+  console.error('PUBLISH FAILED: the clinic was created but its public listing did not publish. reason='+reason);
+  return {id,listed:false,reason};
+ }
+ return {id,listed:true};
 }
 
 /** What the owner's edit screen loads: the clinic document plus whether it is listed. */
-export type LoadedClinicProfile = ClinicProfileInput & {id:string;status:string;listed:boolean;emailVerified:boolean};
+export type LoadedClinicProfile = ClinicProfileInput & {id:string;status:string;listed:boolean};
 
 export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicProfile|null>{
  const snap=await getDoc(doc(db,`clinics/${clinicId}`));
@@ -639,14 +650,13 @@ export async function loadClinicProfile(clinicId:string):Promise<LoadedClinicPro
   center:String(c.center||''),
   status:String(c.status||'active'),
   listed,
-  emailVerified:!!auth.currentUser?.emailVerified,
  };
 }
 
 /**
  * The owner saves their clinic: the clinic document always, and the public listing in the same
- * batch once the account has a confirmed email. One save, so the card a patient sees and the
- * facts the rest of the app uses cannot drift apart.
+ * pass while the clinic is active. One save, so the card a patient sees and the facts the rest
+ * of the app uses cannot drift apart.
  */
 export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):Promise<{listed:boolean;reason?:string}>{
  return pilotAction(async()=>{
@@ -697,23 +707,13 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
     },{merge:true});
    }catch(e){console.warn('doctor schedule not saved:',e);}
   }
-  // The public card is a separate, verifiable step: it needs a confirmed email, which lives
-  // in the token. Refresh the token first, so a doctor who just confirmed does not have to
-  // sign out and back in for their card to appear.
-  // Reload the account, not just the token: the verified flag lives on the user record and
-  // only a reload picks up a confirmation made after sign-up.
-  let verified=user.emailVerified;
-  try {
-   await user.reload();
-   // Force a fresh ID token too: Firestore checks email_verified in the token, not on the user.
-   await user.getIdToken(true);
-   verified=!!auth.currentUser?.emailVerified;
-  } catch { /* keep what we have */ }
+  // Registration is one step: a clinic that is active is listed at once, with no review and no
+  // waiting on an email confirmation. Suspension is the only thing that takes it out again.
   const active=String(c.status||'')==='active';
-  if(!verified||!active){
+  if(!active){
    // A clinic that is no longer listed must not keep doctor cards in the public directory.
    await unpublishClinicDoctorCards(input.id, []);
-   return {listed:false,reason:!verified?'unverified':'inactive'};
+   return {listed:false,reason:'inactive'};
   }
   try {
    await setDoc(doc(db,`clinicDirectory/${input.id}`),{
@@ -748,7 +748,12 @@ export async function saveClinicProfile(input:ClinicProfileInput & {id:string}):
  });
 }
 
-export async function setClinicStatus(id:string,status:'active'|'suspended'){
+/**
+ * An admin suspends or reactivates a clinic. Suspending takes its card out of the directory at
+ * once; reactivating puts the card back at once, built from the clinic's own record, so the
+ * owner does not have to save their profile again to be listed.
+ */
+export async function setClinicStatus(id:string,status:'active'|'suspended'):Promise<{listed?:boolean;reason?:string}>{
  return pilotAction(async()=>{
   const snap=await getDoc(doc(db,`clinics/${id}`));
   if(!snap.exists())throw Error('No clinic');
@@ -756,7 +761,52 @@ export async function setClinicStatus(id:string,status:'active'|'suspended'){
   batch.update(doc(db,`clinics/${id}`),{status,updatedAt:Date.now()});
   if(status!=='active')batch.delete(doc(db,`clinicDirectory/${id}`));
   await batch.commit();
+  if(status!=='active'){
+   // A suspended clinic must leave the directory completely: its own card and every doctor
+   // card that pointed at it, or the doctors stay listed under a clinic that is stopped.
+   await unpublishClinicDoctorCards(id, []);
+   return {listed:false,reason:'suspended'};
+  }
+  return republishClinicCard(id);
  });
+}
+
+/** Write a clinic's public card and its doctors' cards from the clinic's own record. */
+export async function republishClinicCard(clinicId:string):Promise<{listed:boolean;reason?:string}>{
+ try{
+  const snap=await getDoc(doc(db,`clinics/${clinicId}`));
+  if(!snap.exists())return {listed:false,reason:'no-clinic'};
+  const c=snap.data() as Record<string,unknown>;
+  const now=Date.now();
+  const name=String(c.name||'');
+  const address=String(c.address||'');
+  const mapsUrl=String(c.mapsUrl||'');
+  await setDoc(doc(db,`clinicDirectory/${clinicId}`),{
+   id:clinicId,name,address,mapsUrl,
+   specialtyId:String(c.specialtyId||''),specialtyCustom:String(c.specialtyCustom||''),
+   slotMinutes:Number(c.slotMinutes||20),openFrom:String(c.openFrom||'09:00'),openTo:String(c.openTo||'17:00'),
+   updatedAt:now,
+   ...(c.governorate?{governorate:String(c.governorate)}:{}),
+   ...(c.center?{center:String(c.center)}:{}),
+  });
+  const doctors=await listClinicDoctors(clinicId);
+  await unpublishClinicDoctorCards(clinicId, doctors.map((d)=>d.id));
+  for(const doctor of doctors){
+   await publishDoctorCard({
+    id:`${clinicId}__${doctor.id}`,doctorId:doctor.id,clinicId,
+    doctorName:doctor.name,specialtyId:doctor.specialtyId,specialtyCustom:doctor.specialtyCustom,
+    clinicName:name,address,mapsUrl,openFrom:doctor.openFrom,openTo:doctor.openTo,
+    slotMinutes:doctor.slotMinutes,
+    pricePiastres:Number((doctor as unknown as {pricePiastres?:number}).pricePiastres||0)||Number(c.pricePiastres||0),
+    governorate:String(c.governorate||''),center:String(c.center||''),
+   });
+  }
+  return {listed:true};
+ }catch(e){
+  const reason=e instanceof Error?e.message.slice(0,160):'unknown';
+  console.error('PUBLISH FAILED: the clinic card could not be written. reason='+reason);
+  return {listed:false,reason};
+ }
 }
 export async function requestClinic(input:{name:string;doctorName:string;phone:string}):Promise<string>{
  const user=auth.currentUser;

@@ -25,7 +25,7 @@ type Props = {
 
 /** Clinic setup creates an active workspace and assigns its owner as doctor. */
 export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPortals }: Props) {
-  const [phase, setPhase] = useState<"checking" | "form" | "pending">(signedIn ? "checking" : "form");
+  const [phase, setPhase] = useState<"checking" | "form">(signedIn ? "checking" : "form");
   const [clinicName, setClinicName] = useState("");
   const [doctorName, setDoctorName] = useState("");
   const [phone, setPhone] = useState("");
@@ -48,7 +48,8 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
     setPhase("checking");
     void myClinicRequest().then((request) => {
       if (!live) return;
-      setPhase(request?.status === "pending" ? "pending" : "form");
+      // Registration is one step: an existing clinic opens straight on the form, never a review queue.
+      setPhase("form");
     });
     return () => {
       live = false;
@@ -93,7 +94,7 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
     setBusy(true);
     setError("");
     try {
-      await createClinic({
+      const made = await createClinic({
         name: clinicName,
         doctorName,
         phone: mobile,
@@ -105,6 +106,16 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
         center,
         pricePiastres: Number(priceEgp || "0") * 100,
       });
+      if (!made.listed) {
+        // The clinic exists and is usable, but its card did not reach the directory. Say it,
+        // and say why: a clinic that never appears with no explanation is the worst outcome.
+        setError(
+          "العيادة اتعملت، بس بطاقتها ما ظهرتش في الدليل. السبب: " +
+            (made.reason || "غير معروف") +
+            ". اضغط حفظ تاني للمحاولة من جديد.",
+        );
+        return;
+      }
       // No approval step: the clinic is live, this account is its doctor, so reload into
       // the doctor portal with the new clinic resolved.
       window.location.hash = "#/doctor";
@@ -119,24 +130,6 @@ export function ClinicRequestScreen({ signedIn, onChangePortal, onLogout, onPort
   return (
     <main className="portal-session-status clinic-request" dir="rtl" lang="ar">
       {phase === "checking" && <p role="status">جاري التحقق من طلب عيادتك...</p>}
-      {phase === "pending" && (
-        <>
-          <h1>طلب عيادتك تحت المراجعة</h1>
-          <p>
-            استلمنا الطلب. الأدمن هو اللي بيفعّل العيادة وبيضيف حسابك كدكتور. بعد التفعيل بس
-            هتفتح بوابة الدكتور، وهتشوف حجوزات عيادتك انت لوحدها.
-          </p>
-          <p>قبل التفعيل مفيش بيانات مرضى ولا حجوزات بتتقبل على العيادة.</p>
-          <div className="clinic-request-actions">
-            <button className="portal-button" type="button" onClick={onPortals}>
-              رجوع للبوابات
-            </button>
-            <button className="portal-button" type="button" onClick={onLogout}>
-              تسجيل الخروج
-            </button>
-          </div>
-        </>
-      )}
       {phase === "form" && (
         <>
           <h1>سجّل عيادتك</h1>

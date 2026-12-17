@@ -43,7 +43,6 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [saved, setSaved] = useState("");
-  const [mailState, setMailState] = useState<"idle" | "sending" | "sent" | "failed">("idle");
   const [notice, setNotice] = useState<{
     pricePiastres: number;
     recipients: { uid: string; name: string; bookingId: string }[];
@@ -51,7 +50,6 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
     state: "idle" | "sending" | "sent" | "failed";
     message: string;
   } | null>(null);
-  const { resendVerification } = useAuth();
 
   useEffect(() => {
     // The clinic id is resolved when the session loads, so a direct visit to this route can
@@ -121,11 +119,9 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
       setSaved(
         result.listed
           ? "اتحفظ، والبطاقة العامة اتحدّثت."
-          : result.reason === "unverified"
-            ? "اتحفظ. البطاقة العامة هتظهر بعد تأكيد الإيميل."
-            : result.reason === "inactive"
-              ? "اتحفظ. العيادة مش مفعّلة، فالبطاقة العامة مش هتظهر."
-              : "اتحفظ، بس البطاقة العامة ما اتنشرتش. السبب: " + (result.reason || "غير معروف"),
+          : result.reason === "inactive"
+            ? "اتحفظ. العيادة مش مفعّلة، فالبطاقة العامة مش هتظهر."
+            : "اتحفظ، بس البطاقة العامة ما اتنشرتش. السبب: " + (result.reason || "غير معروف"),
       );
       const oldPrice = Number((profile as unknown as { pricePiastres?: number }).pricePiastres || 0);
       setProfile({ ...profile, ...input, listed: result.listed });
@@ -408,46 +404,6 @@ export function ClinicProfileScreen({ onBack }: { onBack: () => void }) {
             </button>
           </div>
         </section>
-      )}
-      {profile && !profile.emailVerified && (
-        <div className="auth-notice" role="status">
-          <p>
-            بطاقتك مش ظاهرة للمرضى لأن الإيميل لسه مش متأكد. ابعت إيميل التأكيد، واضغط اللينك اللي
-            فيه، وبعدها احفظ تاني.
-          </p>
-          <button
-            type="button"
-            className="portal-button"
-            disabled={mailState === "sending"}
-            onClick={async () => {
-              setMailState("sending");
-              try {
-                await resendVerification();
-                setMailState("sent");
-              } catch {
-                setMailState("failed");
-              }
-            }}
-          >
-            {mailState === "sending" ? "جارٍ الإرسال..." : "ابعت إيميل التأكيد تاني"}
-          </button>
-          <button
-            type="button"
-            className="portal-button"
-            onClick={async () => {
-              try {
-                await auth.currentUser?.reload();
-              } catch {
-                /* the next save reports the truth either way */
-              }
-              setProfile({ ...profile, emailVerified: !!auth.currentUser?.emailVerified });
-            }}
-          >
-            أكدت الإيميل؟ حدّث الحالة
-          </button>
-          {mailState === "sent" && <p>اتبعت. راجع بريدك، وجرّب مجلد الرسائل غير المرغوبة.</p>}
-          {mailState === "failed" && <p>الإرسال ما تمش. جرّب تاني بعد شوية.</p>}
-        </div>
       )}
       <section className="clinic-profile-facts">
         <h2>اللي المساعد هيقوله عن العيادة</h2>
