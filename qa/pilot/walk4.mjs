@@ -26,7 +26,7 @@ try {
   const cards = await pat.locator(".clinic-card").count();
   await shot(pat, "01-directory");
   say(`cards=${cards} :: ${await body(pat)}`);
-  if (cards) { await pat.getByRole("button", { name: "احجز مع الدكتور", exact: true }).first().click(); await pat.waitForTimeout(4000); await shot(pat, "02-clinic-page"); say(`clinic page :: ${await body(pat)}`); }
+  if (cards) { await pat.getByRole("button", { name: "احجز مع الطبيب", exact: true }).first().click(); await pat.waitForTimeout(4000); await shot(pat, "02-clinic-page"); say(`clinic page :: ${await body(pat)}`); }
   step = "thread";
   await pat.goto(BASE + "#/messages", { waitUntil: "load" });
   await pat.waitForTimeout(4000);

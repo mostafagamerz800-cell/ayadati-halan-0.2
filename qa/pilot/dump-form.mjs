@@ -50,7 +50,7 @@ await pat.waitForTimeout(5000);
 const cards = await pat.locator(".clinic-card").count();
 console.log("CARDS", cards);
 if (cards) {
-  await pat.getByRole("button", { name: "احجز مع الدكتور", exact: true }).first().click();
+  await pat.getByRole("button", { name: "احجز مع الطبيب", exact: true }).first().click();
   await pat.waitForTimeout(4000);
   const dump = await pat.evaluate(() => {
     const out = [];

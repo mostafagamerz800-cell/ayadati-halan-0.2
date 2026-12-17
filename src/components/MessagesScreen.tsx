@@ -111,7 +111,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
       await ensureMyThread(id, name);
       setOpenClinic(id);
     } catch {
-      setError("مقدرناش نفتح المحادثة. جرّب تاني.");
+      setError("تعذّر فتح المحادثة. حاول مرة أخرى.");
     }
   };
 
@@ -119,7 +119,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
     if (!activeClinic || !activePatient) return;
     if (!draft.trim()) return;
     if (messageTooLong(draft)) {
-      setError("الرسالة طويلة. اختصرها شوية.");
+      setError("الرسالة طويلة. اختصرها قليلاً.");
       return;
     }
     setBusy(true);
@@ -130,7 +130,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
       setDraft("");
     } catch (err) {
       console.error("message send failed", err);
-      setError("الرسالة ما اتبعتتش. جرّب تاني، ومفيش تأكيد إرسال قبل الحفظ.");
+      setError("لم تُرسل الرسالة. حاول مرة أخرى، ولا يوجد تأكيد إرسال قبل الحفظ.");
     } finally {
       setBusy(false);
     }
@@ -192,15 +192,15 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
     setBookError("");
     setBookDone("");
     if (!bookDoctor) {
-      setBookError("اختار الدكتور اللي المريض هيكشف عنده.");
+      setBookError("اختر الطبيب الذي سيكشف عليه المريض.");
       return;
     }
     if (!bookSlot) {
-      setBookError("اختار ميعاد الأول.");
+      setBookError("اختر الموعد أولاً.");
       return;
     }
     if ((needsPhone || !patientHasCard) && !bookPhone.trim()) {
-      setBookError("مفيش رقم محفوظ للعيادة دي، اكتب رقم المريض.");
+      setBookError("لا يوجد رقم محفوظ لهذه العيادة، اكتب رقم المريض.");
       return;
     }
     setBookBusy(true);
@@ -220,15 +220,15 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
         clinicId,
         activePatient,
       );
-      setBookDone(`اتحجز في طابور العيادة: ${bookDay} الساعة ${bookSlot.slice(11)}.`);
+      setBookDone(`تم الحجز في طابور العيادة: ${bookDay} الساعة ${bookSlot.slice(11)}.`);
       setBookingOpen(false);
     } catch {
       // The clinic had no number on file for this patient: ask for one and try again.
       if (!needsPhone) {
         setNeedsPhone(true);
-        setBookError("العيادة معندهاش رقم محفوظ للمريض ده. اكتب الرقم وكمّل الحجز.");
+        setBookError("لا يوجد رقم محفوظ لهذا المريض في العيادة. اكتب الرقم وأكمل الحجز.");
       } else {
-        setBookError("الحجز ما اتحفظش. جرّب تاني، ومفيش تأكيد قبل الحفظ.");
+        setBookError("لم يُحفظ الحجز. حاول مرة أخرى، ولا يوجد تأكيد قبل الحفظ.");
       }
     } finally {
       setBookBusy(false);
@@ -250,8 +250,8 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
             <h1>{staff ? "رسائل المرضى" : "محادثاتي مع العيادات"}</h1>
             <p>
               {staff
-                ? "محادثات عيادتك بس. محادثات أي عيادة تانية مش بتظهر هنا ومش ممكن تتقرأ."
-                : "كل محادثة بينك وبين عيادة، ومحدش غيرك وغير العيادة بيشوفها."}
+                ? "محادثات عيادتك فقط. محادثات أي عيادة أخرى لا تظهر هنا ولا يمكن قراءتها."
+                : "كل محادثة بينك وبين عيادة، ولا يراها غيرك وغير العيادة."}
             </p>
           </div>
 
@@ -265,7 +265,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
 
           {threads !== null && threadList.length === 0 && (
             <p className="directory-empty">
-              {staff ? "مفيش محادثات لسه." : "مفيش محادثات لسه. اختار عيادة تحت وابدأ."}
+              {staff ? "لا توجد محادثات بعد." : "لا توجد محادثات بعد. اختر عيادة أدناه وابدأ."}
             </p>
           )}
 
@@ -296,7 +296,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
               <label className="directory-filter" htmlFor="start-clinic">
                 <span>عيادة</span>
                 <select id="start-clinic" value={openClinic} onChange={(event) => setOpenClinic(event.target.value)}>
-                  <option value="">اختار عيادة</option>
+                  <option value="">اختر عيادة</option>
                   {clinics.map((clinic) => (
                     <option value={clinic.id} key={clinic.id}>
                       {clinic.name}
@@ -325,7 +325,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                 </div>
               )}
               {messages === null && <p role="status">جاري تحميل الرسائل...</p>}
-              {messages !== null && messages.length === 0 && <p className="directory-empty">مفيش رسائل لسه. اكتب أول رسالة.</p>}
+              {messages !== null && messages.length === 0 && <p className="directory-empty">لا توجد رسائل بعد. اكتب أول رسالة.</p>}
               {messages !== null && messages.length > 0 && (
                 <ul className="messages-bubbles">
                   {messages.map((message) => {
@@ -349,7 +349,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                   placeholder="اكتب رسالتك"
                 />
                 <button className="clinic-button primary" disabled={busy || !draft.trim()} onClick={() => void send()}>
-                  {busy ? "بيتبعت..." : "ابعت"}
+                  {busy ? "جارٍ الإرسال..." : "أرسل"}
                 </button>
               </div>
 
@@ -371,7 +371,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                         <label className="directory-filter" htmlFor="thread-booking-doctor">
                           الدكتور
                           <select id="thread-booking-doctor" value={bookDoctor} onChange={(event) => setBookDoctor(event.target.value)}>
-                            <option value="">اختار الدكتور</option>
+                            <option value="">اختر الطبيب</option>
                             {doctors.map((doctor) => (
                               <option key={doctor.id} value={doctor.id}>{doctor.name}</option>
                             ))}
@@ -383,8 +383,8 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                         <span>اليوم</span>
                         <input id="thread-booking-day" type="date" min={todayKey} value={bookDay} onChange={(event) => setBookDay(event.target.value)} />
                       </label>
-                      {bookSlots === null && <p role="status">بنجيب المواعيد...</p>}
-                      {bookSlots !== null && bookSlots.length === 0 && <p className="field-hint">مفيش مواعيد فاضية في اليوم ده.</p>}
+                      {bookSlots === null && <p role="status">جارٍ تحميل المواعيد...</p>}
+                      {bookSlots !== null && bookSlots.length === 0 && <p className="field-hint">لا توجد مواعيد متاحة في هذا اليوم.</p>}
                       {bookSlots !== null && bookSlots.length > 0 && (
                         <div className="directory-slots">
                           {bookSlots.map((slot) => (
@@ -416,7 +416,7 @@ export function MessagesScreen({ role, clinicId, onBack }: Props) {
                       )}
                       <div className="directory-actions">
                         <button className="clinic-button primary" disabled={bookBusy} onClick={() => void bookForPatient()}>
-                          {bookBusy ? "بيتحفظ..." : "احجز"}
+                          {bookBusy ? "جارٍ الحفظ..." : "احجز"}
                         </button>
                         <button className="text-link" onClick={() => setBookingOpen(false)}>
                           إلغاء

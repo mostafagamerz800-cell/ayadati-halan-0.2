@@ -60,7 +60,7 @@ try {
   say(`cards=${JSON.stringify(names)}`);
   step = "patient books with the doctor";
   if (names.length) {
-    await pat.getByRole("button", { name: "احجز مع الدكتور", exact: true }).first().click();
+    await pat.getByRole("button", { name: "احجز مع الطبيب", exact: true }).first().click();
     await pat.waitForTimeout(4000);
     await shot(pat, "04-clinic-page");
     await pat.getByRole("button", { name: "روح لبوابة المريض", exact: true }).count();
@@ -74,7 +74,7 @@ try {
     await pat.waitForTimeout(5000);
     await pat.goto(BASE + "#/directory", { waitUntil: "load" });
     await pat.waitForTimeout(5000);
-    await pat.getByRole("button", { name: "احجز مع الدكتور", exact: true }).first().click();
+    await pat.getByRole("button", { name: "احجز مع الطبيب", exact: true }).first().click();
     await pat.waitForTimeout(4000);
     const d = new Date(Date.now() + 86400000);
     const dayKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

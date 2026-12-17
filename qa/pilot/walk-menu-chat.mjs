@@ -42,8 +42,10 @@ try {
   // 4. the floating chat button on a clinic page the patient booked with
   await p.goto(BASE + "#/directory", { waitUntil: "load" });
   await p.waitForTimeout(8000);
-  const card = p.locator("article").filter({ hasText: "شارع الجيش" }).first();
-  await card.getByRole("button", { name: /احجز مع الدكتور/ }).click();
+  // Any listed clinic will do: the walk tests the floating chat button, not one fixture's state.
+  await p.locator(".clinic-card").first().waitFor({ timeout: 20000 });
+  const card = p.locator(".clinic-card").first();
+  await card.getByRole("button", { name: /احجز مع الطبيب/ }).click();
   await p.waitForTimeout(5000);
   console.log("chat fab=" + (await p.locator("#clinic-chat").count()));
   await p.screenshot({ path: "/downloads/ayadati-reception/G2-chat-fab.png", fullPage: false });
@@ -57,7 +59,7 @@ try {
   await p.waitForTimeout(8000);
   const other = p.locator("article").filter({ hasText: "الزجازيج" }).first();
   if (await other.count()) {
-    await other.getByRole("button", { name: /احجز مع الدكتور/ }).click();
+    await other.getByRole("button", { name: /احجز مع الطبيب/ }).click();
     await p.waitForTimeout(5000);
     console.log("chat fab at a clinic with no booking=" + (await p.locator("#clinic-chat").count()));
   }

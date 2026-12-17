@@ -39,7 +39,7 @@ try {
   await p.waitForTimeout(7000);
   const walkCard = p.locator("article").filter({ hasText: "شارع الجيش" }).first();
   console.log("walk card=" + (await walkCard.count()));
-  await walkCard.getByRole("button", { name: /احجز مع الدكتور/ }).click();
+  await walkCard.getByRole("button", { name: /احجز مع الطبيب/ }).click();
   await p.waitForTimeout(5000);
   await p.locator("#booking-day").fill(friday);
   await p.waitForTimeout(6000);

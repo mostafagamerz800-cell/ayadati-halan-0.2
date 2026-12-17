@@ -14,7 +14,7 @@ try {
   await p.waitForTimeout(7000);
   await p.goto(BASE + "#/directory", { waitUntil: "load" });
   await p.waitForTimeout(7000);
-  const cards = p.getByRole("button", { name: /احجز مع الدكتور/ });
+  const cards = p.getByRole("button", { name: /احجز مع الطبيب/ });
   console.log("cards=" + (await cards.count()));
   await cards.first().click();
   await p.waitForTimeout(6000);

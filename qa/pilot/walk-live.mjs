@@ -102,7 +102,7 @@ try {
   const cards = await pat.locator(".clinic-card").count();
   note(`B2 cards=${cards} body=${await body(pat)}`);
   if (cards > 0) {
-    await pat.getByRole("button", { name: "احجز مع الدكتور", exact: true }).first().click();
+    await pat.getByRole("button", { name: "احجز مع الطبيب", exact: true }).first().click();
     await pat.waitForTimeout(4000);
     await shot(pat, "07-clinic-page");
     note(`B2b url=${pat.url()} body=${await body(pat)}`);

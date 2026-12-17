@@ -89,7 +89,7 @@ try {
     if (cardText.includes(stamp)) { target = i; break; }
   }
   if (target < 0) throw new Error("this run's clinic card not found in the directory");
-  await cards.nth(target).getByRole("button", { name: "احجز مع الدكتور", exact: true }).click();
+  await cards.nth(target).getByRole("button", { name: "احجز مع الطبيب", exact: true }).click();
   await pat.waitForTimeout(4000);
   const hasPicker = await pat.locator("#booking-doctor").count();
   say(`doctor picker present=${hasPicker}`);
