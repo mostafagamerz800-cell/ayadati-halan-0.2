@@ -280,7 +280,10 @@ service cloud.firestore {
 
     // ---------- clinics ----------
     match /clinics/{c} {
-      allow get: if signed() && (ownerOf(c) || staff(c) || isAdmin());
+      // A signed-in app asks for a clinic id it is about to create, or one it no longer owns.
+      // Reading a document that does not exist reveals nothing, so it is allowed and answers
+      // "not found" instead of a permission error; an existing clinic still needs ownership.
+      allow get: if signed() && (!exists(clinicPath(c)) || ownerOf(c) || staff(c) || isAdmin());
       allow list: if isAdmin();
       // No approval gate: a doctor who signs up gets a working clinic immediately.
       // The gate moved to the public listing (see clinicDirectory): a clinic can be used

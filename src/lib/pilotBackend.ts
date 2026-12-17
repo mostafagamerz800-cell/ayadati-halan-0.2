@@ -518,7 +518,13 @@ export async function finishPilot(id:string){return pilotAction(()=>runTransacti
 export async function contactPhones(ids:string[]):Promise<Record<string,string>>{
  const out:Record<string,string>={};
  await Promise.all(ids.map(async id=>{
-  try{const snap=await getDoc(doc(db,`${base()}/bookings/${id}/private/contact`));if(snap.exists())out[id]=String(snap.data().phone||'');}catch{/* not a receptionist, or no card */}
+  try{
+   const snap=await getDoc(doc(db,`${base()}/bookings/${id}/private/contact`));
+   if(snap.exists())out[id]=String(snap.data().phone||'');
+  }catch(e){
+   // A refused read is not the same as a booking with no number: say which one happened.
+   console.warn('patient contact unreadable for booking '+id+':',e instanceof Error?e.message:String(e));
+  }
  }));
  return out;
 }

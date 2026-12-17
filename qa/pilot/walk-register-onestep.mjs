@@ -82,5 +82,6 @@ finally {
   await b.close();
   console.log("errors=" + JSON.stringify(errors.slice(0, 4)));
   console.log("page console error/warning=" + JSON.stringify(loud.filter((m) => !m.includes("doctor queue filter")).slice(0, 8)));
+  console.log("queue-filter warnings=" + loud.filter((m) => m.includes("doctor queue filter")).length);
   console.log("all loud count=" + loud.length);
 }

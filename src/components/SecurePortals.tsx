@@ -71,16 +71,22 @@ type Common = {
 /** The visit actions, the same for reception and the doctor: examined, no-show, cash. */
 function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }) {
   const price = Number((booking as unknown as { pricePiastres?: number }).pricePiastres || 0);
+  // One action per state, and one primary per row: the step this booking is actually waiting
+  // for. "تم الكشف" on a booking nobody has arrived for, or a second "لم يحضر" beside the
+  // row's own, is how a receptionist presses the wrong button.
+  const canExamine = booking.status === "arrived" || booking.status === "in-consult";
+  const canNoShow = booking.status === "confirmed" || booking.status === "arrived";
+  const canPay = booking.status === "done" && price > 0;
   return (
     <div className="portal-row-actions" dir="rtl" style={{ display: "flex", gap: 8, flexWrap: "wrap", marginTop: 8 }}>
-      {props.onExamined && (
+      {props.onExamined && canExamine && (
         <button className="portal-button primary" type="button" disabled={props.busy} onClick={() => props.onExamined!(booking.id)}>
           تم الكشف
         </button>
       )}
-      {props.onNoShow && (
+      {props.onNoShow && canNoShow && (
         <button
-          className="portal-button"
+          className="portal-button quiet"
           type="button"
           disabled={props.busy}
           onClick={() => {
@@ -91,8 +97,8 @@ function VisitActions({ booking, props }: { booking: MvpBooking; props: Common }
           لم يحضر
         </button>
       )}
-      {props.onPaid && (
-        <button className="portal-button" type="button" disabled={props.busy} onClick={() => props.onPaid!(booking.id, price)}>
+      {props.onPaid && canPay && (
+        <button className="portal-button primary" type="button" disabled={props.busy} onClick={() => props.onPaid!(booking.id, price)}>
           تحصيل نقدي
         </button>
       )}
@@ -772,9 +778,18 @@ export function ReceptionPortal(props: ReceptionProps) {
                     <div>
                       <h3>{b.name}</h3>
                       <small>
-                        <bdi>{phones[b.id] || b.phone || "—"}</bdi> ·{" "}
-                        {b.date || "بدون يوم محدد"}
-                        {b.slotId ? ` · ${slotLabel(b.slotId)}` : ""}
+                        {/* Only what exists is printed: a missing number leaves no separator. */}
+                        {[phones[b.id] || b.phone || "", b.date || "بدون يوم محدد", b.slotId ? slotLabel(b.slotId) : ""]
+                          .filter(Boolean)
+                          .map((part, i) =>
+                            i === 0 && !/^[0-9+]/.test(part) ? (
+                              <span key={i}>{part}</span>
+                            ) : i === 0 ? (
+                              <bdi key={i}>{part}</bdi>
+                            ) : (
+                              <span key={i}> · {part}</span>
+                            ),
+                          )}
                       </small>
                     </div>
                   </div>
@@ -800,15 +815,8 @@ export function ReceptionPortal(props: ReceptionProps) {
                       إلغاء
                     </button>
                   )}
-                  {["confirmed", "arrived"].includes(b.status) && (
-                    <button
-                      className="portal-button quiet"
-                      disabled={props.busy}
-                      onClick={() => props.onStatus(b.id, "no-show")}
-                    >
-                      لم يحضر
-                    </button>
-                  )}
+                  {/* The no-show action lives in VisitActions, where it asks for a reason. */}
+
                 </div>
                 <VisitActions booking={b} props={props} />
               </article>
