@@ -54,7 +54,7 @@ try {
   await p.waitForTimeout(9000);
   const after = await text();
   // A successful save navigates straight into the doctor portal, so the proof is landing there.
-  console.log("landed in the doctor portal=" + after.includes("مساحة الدكتور"));
+  console.log("landed in the doctor portal=" + after.includes("مساحة الطبيب"));
   const shown = after.match(/(الطلب ما اتبعتش|بطاقتها ما ظهرتش|اتحفظ[^.]{0,160})/);
   console.log("what the page says=" + (shown ? shown[0].slice(0, 200) : "nothing"));
   console.log("page text after save=" + after.slice(0, 420));

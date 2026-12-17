@@ -46,7 +46,7 @@ try {
   }
   await p.locator(".portal-search input").fill("zzz");
   await p.waitForTimeout(1000);
-  console.log("search no match rows=" + (await p.locator("article[data-booking-id]").count()) + " empty state=" + (await text()).includes("جرّب فلتر"));
+  console.log("search no match rows=" + (await p.locator("article[data-booking-id]").count()) + " empty state=" + (await text()).includes("جرّب تصفية"));
   await p.locator(".portal-search input").fill("");
   await p.waitForTimeout(800);
   // The fixed bottom bar must not cover the last row once the list is scrolled to the end.

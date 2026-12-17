@@ -13,7 +13,7 @@ try {
   await p.waitForTimeout(7000);
   await p.goto(BASE + "#/portals", { waitUntil: "load" });
   await p.waitForTimeout(6000);
-  const talk = p.getByRole("button", { name: "كلّم العيادة" }).first();
+  const talk = p.getByRole("button", { name: "تواصل مع العيادة" }).first();
   console.log("talk button on the row=" + (await talk.count()));
   await p.screenshot({ path: "/downloads/ayadati-reception/34-talk-row.png", fullPage: true });
   await talk.click();

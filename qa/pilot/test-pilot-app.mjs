@@ -191,7 +191,7 @@ try {
   );
   check(
     (await p
-      .getByRole("button", { name: "نداء التالي", exact: true })
+      .getByRole("button", { name: "استدعاء التالي", exact: true })
       .count()) === 0,
     "forged doctor destination exposes no staff action",
   );
@@ -255,7 +255,7 @@ try {
   await r.getByRole("button", { name: "تأكيد الطلب", exact: true }).waitFor();
   check(
     (await r
-      .getByRole("button", { name: "نداء التالي", exact: true })
+      .getByRole("button", { name: "استدعاء التالي", exact: true })
       .count()) === 0,
     "reception has no doctor controls",
   );
@@ -292,7 +292,7 @@ try {
   const d = await page();
   const duid = await signup(d, "doctor");
   await assignLocalFixture(d, duid, "doctor");
-  await d.getByRole("button", { name: "نداء التالي", exact: true }).waitFor();
+  await d.getByRole("button", { name: "استدعاء التالي", exact: true }).waitFor();
   check(
     (await d
       .getByRole("button", { name: "تأكيد الطلب", exact: true })
@@ -300,7 +300,7 @@ try {
     "doctor has no reception controls",
   );
   await shot(d, "portal-doctor-queue-desktop");
-  await d.getByRole("button", { name: "نداء التالي", exact: true }).click();
+  await d.getByRole("button", { name: "استدعاء التالي", exact: true }).click();
   await d
     .getByRole("button", { name: "إنهاء الكشف التجريبي", exact: true })
     .waitFor();
@@ -312,7 +312,7 @@ try {
   );
   check(
     (await d
-      .getByRole("button", { name: "نداء التالي", exact: true })
+      .getByRole("button", { name: "استدعاء التالي", exact: true })
       .count()) === 0,
     "active room cannot call second patient",
   );
@@ -452,7 +452,7 @@ try {
   );
   check(
     (await d
-      .getByRole("button", { name: "نداء التالي", exact: true })
+      .getByRole("button", { name: "استدعاء التالي", exact: true })
       .count()) === 0,
     "same browser account switch removes clinical controls",
   );
@@ -468,7 +468,7 @@ try {
   await p.locator("#auth-email").waitFor();
   check(
     (await p
-      .getByRole("button", { name: "نداء التالي", exact: true })
+      .getByRole("button", { name: "استدعاء التالي", exact: true })
       .count()) === 0,
     "signed-out doctor URL cannot bypass authentication",
   );

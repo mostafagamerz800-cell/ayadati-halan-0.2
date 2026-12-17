@@ -181,15 +181,15 @@ export function PortalGateway({
         <div className="portal-brand">
           <HeartPulse />
           <div>
-            عيادتي حالا<small>مساحة بسيطة، لرعاية أفضل.</small>
+            عيادتي الآن<small>مساحة بسيطة، لرعاية أفضل.</small>
           </div>
         </div>
         <ThemeToggle inline />
       </header>
       <div className="gateway-heading">
         <span className="portal-eyebrow">كل واحد في مكانه</span>
-        <h1>أهلاً بيك في عيادتك.</h1>
-        <p>اختار بوابتك، وسجّل الدخول لحسابك.</p>
+        <h1>مرحباً بك في عيادتك.</h1>
+        <p>اختر بوابتك، ثم سجّل الدخول إلى حسابك.</p>
       </div>
       <div className="gateway-doors" dir="rtl">
         <button
@@ -199,12 +199,12 @@ export function PortalGateway({
             onChoose("patient");
           }}
         >
-          مريض جديد؟ اعمل حساب
+          مريض جديد؟ أنشئ حساباً
         </button>
         <a className="portal-button" href="#/join">
-          عندك عيادة؟ سجّل عيادتك
+          لديك عيادة؟ سجّل عيادتك
         </a>
-        <small>الحساب الجديد للمريض بيفتح بوابة المريض على طول. حساب العيادة بيفتح بوابة الدكتور بعد تسجيل العيادة.</small>
+        <small>حساب المريض الجديد يفتح بوابة المريض مباشرة. حساب العيادة يفتح بوابة الطبيب بعد تسجيل العيادة.</small>
       </div>
       <div className="gateway-cards">
         {(["patient", "receptionist", "doctor"] as PortalRole[]).map((role) => {
@@ -243,8 +243,8 @@ export function PortalGateway({
         })}
       </div>
       <p className="gateway-foot">
-        <ShieldCheck size={17} /> اختيار البوابة لا يغيّر صلاحية حسابك. دي تجربة
-        ببيانات وهمية فقط، مش خدمة طبية.
+        <ShieldCheck size={17} /> اختيار البوابة لا يغيّر صلاحية حسابك. هذه تجربة
+        ببيانات وهمية فقط، وليست خدمة طبية.
       </p>
     </main>
   );
@@ -265,12 +265,12 @@ export function PortalAccessDenied({
     <main className="portal-access" dir="rtl">
       <ShieldCheck size={38} />
       <span className="portal-eyebrow">صلاحيات الحساب</span>
-      <h1>البوابة دي مش متاحة لحسابك.</h1>
+      <h1>هذه البوابة غير متاحة لحسابك.</h1>
       <p>
-        حاولت تفتح {portalLabels[requested]}. الصلاحية الحالية لحسابك هي{" "}
+        حاولت فتح {portalLabels[requested]}. الصلاحية الحالية لحسابك هي{" "}
         {portalLabels[assigned]}.
       </p>
-      <p>تغيير الرابط أو اختيار بوابة تانية مش بيمنح صلاحيات موظفين.</p>
+      <p>تغيير الرابط أو اختيار بوابة أخرى لا يمنح صلاحيات الموظفين.</p>
       <button className="portal-button primary" onClick={onAssigned}>
         افتح {portalLabels[assigned]}
       </button>
@@ -311,7 +311,7 @@ function Frame({
         <a className="portal-brand" href={role === "patient" ? "#/directory" : "#/doctor"} aria-label="الصفحة الرئيسية">
           <img src={logo} alt="" width={30} height={34} aria-hidden="true" />
           <div>
-            عيادتي حالا<small>{pilotClinicName() || "عيادتي"}</small>
+            عيادتي الآن<small>{pilotClinicName() || "عيادتي"}</small>
           </div>
         </a>
         <div className="portal-header-actions">
@@ -386,7 +386,7 @@ function Frame({
         <main className="portal-workspace">{children}</main>
       </div>
       <footer className="portal-footer">
-        عيادتي حالا · تجربة ربط آمن لعيادة واحدة. لا توجد خدمة طبية أو مدفوعات
+        عيادتي الآن · تجربة ربط آمن لعيادة واحدة. لا توجد خدمة طبية أو مدفوعات
         في هذه النسخة.
       </footer>
     </div>
@@ -403,7 +403,7 @@ function Empty({ children }: { children: ReactNode }) {
   return (
     <div className="portal-empty">
       <ClinicIllustration kind="search" />
-      <h3>مفيش طلبات هنا لسه.</h3>
+      <h3>لا توجد طلبات هنا بعد.</h3>
       <p>{children}</p>
     </div>
   );
@@ -467,7 +467,7 @@ function PatientTicket({ booking: b }: { booking: MvpBooking }) {
     <section className="patient-ticket">
       <div className="ticket-main">
         <div>
-          <span className="portal-eyebrow">آخر طلب ليك</span>
+          <span className="portal-eyebrow">آخر طلب لك</span>
           <h2>{b.name}</h2>
           <Badge booking={b} />
         </div>
@@ -496,12 +496,12 @@ function PatientTicket({ booking: b }: { booking: MvpBooking }) {
           {b.status === "cancelled"
             ? "تم إلغاء الطلب."
             : "تم تسجيل عدم الحضور."}{" "}
-          ده مش موعد طبي حقيقي.
+          هذا ليس موعداً طبياً حقيقياً.
         </p>
       )}
       <div className="ticket-disclaimer">
         <ShieldCheck size={16} />
-        الحالة ورقم الدور بيتحدثوا من نفس بيانات الاستقبال والدكتور.
+        الحالة ورقم الدور يتحدثان من بيانات الاستقبال والطبيب نفسها.
       </div>
     </section>
   );
@@ -510,9 +510,9 @@ export function PatientPortal(props: Common) {
   // Cancelling asks through the app's one confirmation bar, because it cannot be undone.
   const confirmCancel = (booking: MvpBooking) =>
     askConfirm({
-      message: "متأكد إنك عايز تلغي الموعد؟",
+      message: "هل تريد إلغاء الموعد؟",
       detail: `${booking.name || "الموعد"} · ${booking.date || ""}`,
-      confirmLabel: "أيوه، الغِ الموعد",
+      confirmLabel: "نعم، ألغِ الموعد",
       cancelLabel: "رجوع",
       onConfirm: () => props.onCancel?.(booking.id),
     });
@@ -531,7 +531,7 @@ export function PatientPortal(props: Common) {
         <div>
           <span className="portal-eyebrow">{portalLabels.patient}</span>
           <h1>
-            أهلاً، <bdi>{props.name}</bdi>.
+            مرحباً، <bdi>{props.name}</bdi>.
           </h1>
           <p>طلبك ومتابعة دورك، بهدوء ومن مكان واحد.</p>
         </div>
@@ -542,8 +542,8 @@ export function PatientPortal(props: Common) {
           <LockKeyhole size={30} />
           <h2>بعد الكشف</h2>
           <p>
-            الوصفات، التقارير والملاحظات الطبية مش مفعلة في تجربة الحجز. مش
-            هنعرض معلومات طبية تجريبية كأنها تخص زيارتك.
+            الوصفات والتقارير والملاحظات الطبية غير مفعّلة في تجربة الحجز. لن
+            نعرض معلومات طبية تجريبية كأنها تخص زيارتك.
           </p>
           <button className="portal-button" onClick={() => setTab("follow")}>
             الرجوع لمتابعتي
@@ -560,7 +560,7 @@ export function PatientPortal(props: Common) {
             <ClinicIllustration kind="calendar" />
             <h3>خطوة بخطوة.</h3>
             <p>
-              إرسال الطلب مش تأكيد للموعد. بعد الحفظ، تقدر تتابع حالته من
+              إرسال الطلب ليس تأكيداً للموعد. بعد الحفظ يمكنك متابعة حالته من
               متابعتي.
             </p>
             <button className="portal-button" onClick={() => setTab("follow")}>
@@ -578,7 +578,7 @@ export function PatientPortal(props: Common) {
               ) : (
                 <section className="portal-panel">
                   <Empty>
-                    ابدأ بطلب تجريبي جديد. بيانات حسابك بس هي اللي هتظهر هنا.
+                    ابدأ بطلب تجريبي جديد. تظهر هنا بيانات حسابك فقط.
                   </Empty>
                   <button
                     className="portal-button primary"
@@ -594,8 +594,8 @@ export function PatientPortal(props: Common) {
               <CalendarDays size={25} />
               <h3>حجزك على راحتك.</h3>
               <p>
-                اختار الميعاد اللي يناسبك، وبعدها تابع دورك من هنا. النسخة
-                دي على عيادة تجربة واحدة.
+                اختر الموعد الذي يناسبك، ثم تابع دورك من هنا. هذه النسخة
+                على عيادة تجربة واحدة.
               </p>
               <button
                 className="portal-button primary"
@@ -616,7 +616,7 @@ export function PatientPortal(props: Common) {
               <span>{props.rows.length} طلب</span>
             </div>
             {props.rows.length === 0 ? (
-              <p className="portal-muted">لسه مفيش طلبات محفوظة.</p>
+              <p className="portal-muted">لا توجد طلبات محفوظة بعد.</p>
             ) : (
               <div className="portal-booking-list">
                 {props.rows.map((b) => (
@@ -638,7 +638,7 @@ export function PatientPortal(props: Common) {
                         disabled={props.busy}
                         onClick={() => props.onArrived!(b.id, String((b as unknown as { clinicId?: string }).clinicId || ""))}
                       >
-                        أنا وصلت
+                        وصلت
                       </button>
                     )}
                     <button
@@ -647,7 +647,7 @@ export function PatientPortal(props: Common) {
                       id={"talk-" + b.id}
                       onClick={() => void talkToClinic(b)}
                     >
-                      كلّم العيادة
+                      تواصل مع العيادة
                     </button>
                     <RateVisit
                       clinicId={(b as unknown as { clinicId?: string }).clinicId || ""}
@@ -712,7 +712,7 @@ export function ReceptionPortal(props: ReceptionProps) {
       <div className="portal-page-heading">
         <div>
           <span className="portal-eyebrow">مكتب الاستقبال</span>
-          <h2>يوم العيادة، مرتب.</h2>
+          <h2>يوم العيادة، منظّم.</h2>
           <p>أكد الطلبات، سجّل الوصول، وتابع الطابور من مكان واحد.</p>
         </div>
         <ClinicIllustration kind="ticket" eager />
@@ -762,7 +762,7 @@ export function ReceptionPortal(props: ReceptionProps) {
           <label className="portal-search">
             <Search size={17} />
             <input
-              aria-label="ابحث بالاسم أو الموبايل أو الدور"
+              aria-label="ابحث بالاسم أو رقم الهاتف أو الدور"
               placeholder="ابحث بالاسم أو الدور"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
@@ -770,7 +770,7 @@ export function ReceptionPortal(props: ReceptionProps) {
           </label>
         </div>
         {filtered.length === 0 ? (
-          <Empty>جرّب فلتر تاني أو انتظر طلب جديد.</Empty>
+          <Empty>جرّب تصفية أخرى أو انتظر طلباً جديداً.</Empty>
         ) : (
           <div className="portal-booking-list">
             {filtered.map((b) => (
@@ -839,9 +839,9 @@ export function DoctorPortal(props: DoctorProps) {
     <Frame {...props} role="doctor">
       <div className="portal-page-heading">
         <div>
-          <span className="portal-eyebrow">مساحة الدكتور</span>
+          <span className="portal-eyebrow">مساحة الطبيب</span>
           <h2>تركيزك على الكشف.</h2>
-          <p>الطابور والغرفة قدامك، من غير تبديل بين شاشات منفصلة.</p>
+          <p>الطابور وغرفة الكشف أمامك، دون تنقّل بين شاشات منفصلة.</p>
         </div>
         <ClinicIllustration kind="doctor" eager />
       </div>
@@ -896,20 +896,20 @@ export function DoctorPortal(props: DoctorProps) {
               <ClinicIllustration kind="doctor" />
               <h3>
                 {queue.length
-                  ? "جاهز للحالة الجاية؟"
-                  : "مفيش حالة في الانتظار."}
+                  ? "هل أنت جاهز للحالة التالية؟"
+                  : "لا توجد حالة في الانتظار."}
               </h3>
               <p>
                 {queue[0]
                   ? `الدور التالي: ${queue[0].turn} · ${queue[0].name}`
-                  : "بعد تأكيد الاستقبال، الطلب هيظهر في الطابور."}
+                  : "بعد تأكيد الاستقبال يظهر الطلب في الطابور."}
               </p>
               <button
                 className="portal-button primary"
                 disabled={props.busy || queue.length === 0}
                 onClick={props.onCall}
               >
-                نداء التالي
+                استدعاء التالي
                 <ArrowLeft size={17} />
               </button>
             </div>
@@ -917,7 +917,7 @@ export function DoctorPortal(props: DoctorProps) {
           <div className="clinical-unavailable">
             <LockKeyhole size={17} />
             <p>
-              الملاحظات الطبية، الوصفات والتسجيل الصوتي غير مفعلة. التجربة دي
+              الملاحظات الطبية والوصفات والتسجيل الصوتي غير مفعّلة. هذه التجربة
               للحجز وحركة الطابور فقط.
             </p>
           </div>

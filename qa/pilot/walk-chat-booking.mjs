@@ -20,7 +20,7 @@ try {
   // 1. the conversation the patient is allowed to have
   await p.goto(BASE + "#/portals", { waitUntil: "load" });
   await p.waitForTimeout(6000);
-  const talk = p.getByRole("button", { name: "كلّم العيادة" }).first();
+  const talk = p.getByRole("button", { name: "تواصل مع العيادة" }).first();
   console.log("talk button on the appointment=" + (await talk.count()));
   await talk.click();
   await p.waitForTimeout(6000);

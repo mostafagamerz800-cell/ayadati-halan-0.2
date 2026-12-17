@@ -147,7 +147,7 @@ try {
   step = "patient says they arrived";
   await pat.goto(BASE + "#/patient", { waitUntil: "load" });
   await pat.waitForTimeout(5000);
-  const arrivedBtn = pat.getByRole("button", { name: "أنا وصلت", exact: true });
+  const arrivedBtn = pat.getByRole("button", { name: "وصلت", exact: true });
   say(`patient arrival button=${await arrivedBtn.count()}`);
   if (await arrivedBtn.count()) { await arrivedBtn.first().click(); await pat.waitForTimeout(4000); }
   await shot(pat, "07-arrived");
