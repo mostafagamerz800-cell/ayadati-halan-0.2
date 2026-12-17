@@ -82,7 +82,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
         return;
       }
       if (portal === 'patient' && (!governorate || !center)) {
-        setLocalError('اختار المحافظة والمركز اللي ساكن فيهم.');
+        setLocalError('اختر المحافظة والمركز الذي تسكن فيهما.');
         return;
       }
     } else if (!email.trim() || !password.trim()) {
@@ -94,7 +94,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     // so it is a speed bump rather than enforcement, and the screen says so when it triggers.
     const locked = lockRemaining(email.trim());
     if (!isSignUp && locked > 0) {
-      setLocalError(`محاولات دخول كتير على الحساب ده من الجهاز ده. جرّب تاني بعد ${Math.ceil(locked / 60)} دقيقة.`);
+      setLocalError(`محاولات دخول كثيرة على هذا الحساب من هذا الجهاز. حاول مرة أخرى بعد ${Math.ceil(locked / 60)} دقيقة.`);
       return;
     }
     setIsSubmitting(true);
@@ -121,7 +121,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
         const lock = recordFailure(email.trim());
         setLocalError(
           lock > 0
-            ? `تعذر تسجيل الدخول. محاولات كتير، فالحساب مقفول على الجهاز ده لمدة ${Math.ceil(lock / 60)} دقيقة.`
+            ? `تعذّر تسجيل الدخول. محاولات كثيرة، فالحساب مقفل على هذا الجهاز لمدة ${Math.ceil(lock / 60)} دقيقة.`
             : AUTH_ERROR_MESSAGE,
         );
       } else {
@@ -145,7 +145,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
     setIsSubmitting(true);
     try {
       await resetPassword(email.trim());
-      setSuccessNotice('لو فيه حساب مرتبط بالبريد ده والإرسال متاح، هيوصلك رابط تغيير كلمة المرور. راجع صندوق الوارد والرسائل غير المرغوب فيها.');
+      setSuccessNotice('إذا كان هناك حساب مرتبط بهذا البريد والإرسال متاح، سيصلك رابط تغيير كلمة المرور. راجع صندوق الوارد والرسائل غير المرغوب فيها.');
     } finally {
       setIsSubmitting(false);
     }
@@ -201,7 +201,7 @@ export const AuthScreen: React.FC<{ onPreviewClinic?: () => void; portal?: Porta
             <span className="auth-eyebrow">أهلاً بيك في عيادتي حالا</span>
             <h2>{isSignUp ? 'نبدأ بخطوة بسيطة.' : PILOT ? portalLabels[portal] : 'كل حاجة في مكانها.'}</h2>
             <p>{isSignUp ? (PILOT ? 'أدخل بياناتك لإنشاء حساب مريض.' : 'أدخل بياناتك لإنشاء حسابك.') : 'ادخل لحسابك وكمل يومك.'}</p>
-            {PILOT && !signupEnabled && <p className="auth-staff-notice">الدخول مرتبط بعضوية فريق العيادة. اختيار البوابة أو إنشاء حساب مريض مش بيمنح صلاحية {portal==='doctor'?'طبيب':'استقبال'}.</p>}
+            {PILOT && !signupEnabled && <p className="auth-staff-notice">الدخول مرتبط بعضوية فريق العيادة. اختيار البوابة أو إنشاء حساب مريض لا يمنح صلاحية {portal==='doctor'?'طبيب':'استقبال'}.</p>}
           </div>
           {(localError || error) && <div className="auth-alert" role="alert"><AlertCircle size={18} /><p>{localError || error}</p></div>}
           {successNotice && <div className="auth-notice" role="status"><CheckCircle2 size={18} /><p>{successNotice}</p></div>}

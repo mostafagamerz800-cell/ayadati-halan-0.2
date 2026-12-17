@@ -114,7 +114,7 @@ export const pilotBookings=()=>[...cache];
 export const pilotRole=()=>role;
 export const pilotError=()=>error;
 /** Put a failure where the screen shows it, from any action that could not be saved. */
-export function reportError(message:string){error=message||'التغيير ما اتحفظش.';emit();}
+export function reportError(message:string){error=message||'لم يُحفظ التغيير.';emit();}
 export const pilotReady=()=>ready;
 export const pilotPendingWrites=()=>pendingWrites;
 export const pilotSubscribe=(f:()=>void)=>{listeners.add(f);return ()=>{listeners.delete(f);}};
@@ -148,7 +148,7 @@ export async function loadIsAdmin(uid:string):Promise<boolean>{
 }
 
 /** No connection at all: say it at once instead of queueing a write that may never land. */
-const NO_LINE = 'مفيش اتصال بالإنترنت. الحركة مش محفوظة، جرّب تاني لما الاتصال يرجع.';
+const NO_LINE = 'لا يوجد اتصال بالإنترنت. الحركة غير محفوظة، حاول مرة أخرى عند عودة الاتصال.';
 function requireLine(): void {
   if (typeof navigator !== 'undefined' && navigator.onLine === false) throw Error(NO_LINE);
 }
@@ -172,7 +172,7 @@ function withTimeout<T>(work: Promise<T>, message: string): Promise<T> {
 }
 
 export async function pilotAction<T>(fn:()=>Promise<T>):Promise<T>{
- const current=generation;error='';emit();try{return await withTimeout(fn(),'الطلب مش وصلك للسيرفر. التغيير مش محفوظ، جرّب تاني لما الشبكة ترجع.');}catch(e){if(current===generation){error='التغيير ما اتحفظش. حدّث الصفحة وراجع الحالة، وبعدين حاول تاني لو لسه محتاج. مفيش تأكيد نجاح قبل الحفظ.';emit();}throw e;}
+ const current=generation;error='';emit();try{return await withTimeout(fn(),'لم يصل الطلب إلى السيرفر. التغيير غير محفوظ، حاول مرة أخرى عند عودة الشبكة.');}catch(e){if(current===generation){error='لم يُحفظ التغيير. حدّث الصفحة وراجع الحالة، ثم حاول مرة أخرى إن كنت لا تزال بحاجة. ولا يوجد تأكيد نجاح قبل الحفظ.';emit();}throw e;}
 }
 if(PILOT) onAuthStateChanged(auth,async user=>{
  const current=++generation;stop();cache=[];role='patient';error='';ready=false;pendingWrites=false;emit();
@@ -193,9 +193,9 @@ if(PILOT) onAuthStateChanged(auth,async user=>{
    // QUEUE_DAYS days. Watching the whole collection grows without limit and costs a
    // read for every booking a clinic has ever taken.
    : query(bookings(),where('createdAt','>=',Date.now()-QUEUE_DAYS*86400000),orderBy('createdAt','desc'),limit(QUEUE_LIMIT));
-  stop=onSnapshot(source,{includeMetadataChanges:true},s=>{if(current!==generation||auth.currentUser?.uid!==uid)return;cache=s.docs.map(x=>x.data() as MvpBooking);ready=true;pendingWrites=s.metadata.hasPendingWrites;emit();},()=>{if(current!==generation)return;cache=[];ready=false;pendingWrites=false;error='تعذر تحميل الحجوزات. البيانات مش متاحة من الجهاز ده حاليًا.';emit();});
+  stop=onSnapshot(source,{includeMetadataChanges:true},s=>{if(current!==generation||auth.currentUser?.uid!==uid)return;cache=s.docs.map(x=>x.data() as MvpBooking);ready=true;pendingWrites=s.metadata.hasPendingWrites;emit();},()=>{if(current!==generation)return;cache=[];ready=false;pendingWrites=false;error='تعذّر تحميل الحجوزات. البيانات غير متاحة من هذا الجهاز حالياً.';emit();});
   emit();
- } catch {if(current!==generation)return;error='تعذر التحقق من صلاحية الحساب. مش هنعرض بيانات عيادة.';emit();}
+ } catch {if(current!==generation)return;error='تعذّر التحقق من صلاحية الحساب. لن نعرض بيانات عيادة.';emit();}
 });
 
 // ---- phone + slot helpers ----
@@ -413,13 +413,13 @@ export async function recordVisitEvent(
   if (!target) throw Error('No clinic for this booking');
   const labels: Record<string, [string, string]> = {
     arrived: ['المريض وصل', 'تم تسجيل وصول المريض في العيادة.'],
-    examined: ['تم الكشف', 'العيادة سجلت إن الكشف تم، والتقييم بقى متاح للمريض.'],
-    no_show: ['لم يحضر', 'تم تسجيل إن المريض ما جاش للميعاد.'],
+    examined: ['تم الكشف', 'سجّلت العيادة أن الكشف تم، وأصبح التقييم متاحاً للمريض.'],
+    no_show: ['لم يحضر', 'تم تسجيل أن المريض لم يحضر الموعد.'],
     dispute: ['اعتراض', 'تم تسجيل اعتراض على الزيارة.'],
     paid: ['تحصيل نقدي', 'تم تسجيل تحصيل نقدي على الزيارة.'],
   };
   const eventRef = doc(db, `clinics/${target}/bookings/${bookingId}/events/${at}`);
-  const offline = 'الطلب مش وصلك للسيرفر. الحركة مش محفوظة، جرّب تاني لما الشبكة ترجع.';
+  const offline = 'لم يصل الطلب إلى السيرفر. الحركة غير محفوظة، حاول مرة أخرى عند عودة الشبكة.';
   requireLine();
   if (event.type !== 'examined') {
     await withTimeout(setDoc(eventRef, payload), offline);
@@ -879,7 +879,7 @@ export type DoctorEntry = {
 
 /** The public list: one card per doctor, not per clinic. */
 export async function listDoctorDirectory(): Promise<DoctorEntry[]> {
-  const snap = await withTimeout(getDocs(collection(db, 'doctorDirectory')), 'الدليل مش راضي يفتح دلوقتي. جرّب تاني بعد شوية.');
+  const snap = await withTimeout(getDocs(collection(db, 'doctorDirectory')), 'تعذّر فتح الدليل الآن. حاول مرة أخرى بعد قليل.');
   return snap.docs.map((d) => d.data() as DoctorEntry).filter((d) => d && d.doctorName);
 }
 

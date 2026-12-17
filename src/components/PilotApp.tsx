@@ -156,10 +156,10 @@ export function PilotApp() {
   // Every path that signs out goes through here first: nothing ends a session on one tap.
   const confirmLeave = () =>
     askConfirm({
-      message: "متأكد إنك عايز تخرج من الحساب؟",
-      detail: "هترجع لصفحة البداية، وهتحتاج تسجل دخولك تاني.",
-      confirmLabel: "أيوه، اخرج",
-      cancelLabel: "لأ، خليك",
+      message: "هل تريد الخروج من الحساب؟",
+      detail: "ستعود إلى الصفحة الرئيسية، وستحتاج إلى تسجيل الدخول مرة أخرى.",
+      confirmLabel: "نعم، اخرج",
+      cancelLabel: "لا، ابقَ",
       onConfirm: leave,
     });
 
@@ -180,7 +180,7 @@ export function PilotApp() {
     } catch (e) {
       // A write that could not reach the server says so where the screen shows errors, instead
       // of leaving the button spinning and the person guessing.
-      reportError(e instanceof Error ? e.message : "التغيير ما اتحفظش. جرّب تاني.");
+      reportError(e instanceof Error ? e.message : "لم يُحفظ التغيير. حاول مرة أخرى.");
     } finally {
       if (operation.current.epoch === epoch) {
         operation.current.busy = false;
@@ -241,10 +241,10 @@ export function PilotApp() {
         <ThemeToggle />
         {chrome}
         <main className="portal-session-status" dir="rtl" lang="ar">
-          <h1>لسه مفيش عيادة مربوطة بحسابك</h1>
+          <h1>لا توجد عيادة مرتبطة بحسابك بعد</h1>
           <p>
-            حسابك شغال، بس مفيش عيادة متسجلة عليه، فمفيش حجوزات ولا بيانات عيادة تتعرض.
-            سجّل عيادتك من هنا وهتفتح بوابة الدكتور على طول.
+            حسابك يعمل، لكن لا توجد عيادة مسجّلة عليه، فلا توجد حجوزات ولا بيانات عيادة تُعرض.
+            سجّل عيادتك من هنا وستُفتح بوابة الطبيب مباشرة.
           </p>
           <div className="clinic-request-actions">
             <a className="portal-button primary" href="#/join">سجّل عيادتك</a>
@@ -330,9 +330,9 @@ export function PilotApp() {
           <ThemeToggle />
           {chrome}
           <main className="portal-session-status" dir="rtl">
-            <p>الإعلانات محتاجة حساب العيادة.</p>
+            <p>الإعلانات تحتاج حساب العيادة.</p>
             <button className="clinic-button primary" onClick={() => go("#/portals")}>
-              روح للبوابة
+              انتقل إلى البوابة
             </button>
           </main>
         </>
@@ -343,7 +343,7 @@ export function PilotApp() {
           <ThemeToggle />
           {chrome}
           <main className="portal-session-status" dir="rtl">
-            <p>الإعلانات بتاعت العيادة، ومتاحة لحساب الدكتور أو الاستقبال بس.</p>
+            <p>إعلانات العيادة متاحة لحساب الطبيب أو الاستقبال فقط.</p>
             <button className="clinic-button primary" onClick={() => go("#/portals")}>
               رجوع
             </button>
@@ -389,9 +389,9 @@ export function PilotApp() {
           <ThemeToggle />
           {chrome}
           <main className="portal-session-status" dir="rtl">
-            <p>الرسائل محتاجة حساب. سجّل دخولك من بوابة المريض.</p>
+            <p>الرسائل تحتاج حساباً. سجّل دخولك من بوابة المريض.</p>
             <button className="clinic-button primary" onClick={() => go("#/portals")}>
-              روح للبوابة
+              انتقل إلى البوابة
             </button>
           </main>
         </>
@@ -416,7 +416,7 @@ export function PilotApp() {
           <main className="clinic-section">
             <div className="clinic-container portal-page-heading">
               <h1>السكرايب للطبيب بس</h1>
-              <p>تسجيل الزيارة ومسودة النص بيتموا من حساب الطبيب اللي بيكشف.</p>
+              <p>تسجيل الزيارة ومسودة النص يتمّان من حساب الطبيب الذي يقوم بالكشف.</p>
               <button className="portal-button primary" onClick={() => go("#/portals")}>
                 رجوع
               </button>
@@ -444,7 +444,7 @@ export function PilotApp() {
           <main className="clinic-section">
             <div className="clinic-container portal-page-heading">
               <h1>الصفحة دي لحساب العيادة</h1>
-              <p>بيانات العيادة والعنوان والمواعيد بتتعدل من حساب العيادة نفسه، مش من حساب المريض.</p>
+              <p>تُعدَّل بيانات العيادة والعنوان والمواعيد من حساب العيادة نفسه، لا من حساب المريض.</p>
               <button className="portal-button primary" onClick={() => go("#/portals")}>
                 رجوع
               </button>
